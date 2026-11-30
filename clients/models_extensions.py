@@ -358,6 +358,49 @@ class ClientTextMessage(models.Model):
         return f"{self.client.full_name} {self.purpose} SMS {self.status}"
 
 
+class ClientEmailMessage(models.Model):
+    """Email the system sent to a client. Shown on the client profile with their texts."""
+
+    STATUS_SENT = 'sent'
+    STATUS_FAILED = 'failed'
+
+    PURPOSE_CLASS_CONFIRMATION = 'class_confirmation'
+    PURPOSE_CLASS_UPDATE = 'class_update'
+    PURPOSE_GENERAL = 'general'
+
+    STATUS_CHOICES = [
+        (STATUS_SENT, 'Sent'),
+        (STATUS_FAILED, 'Failed'),
+    ]
+    PURPOSE_CHOICES = [
+        (PURPOSE_CLASS_CONFIRMATION, 'Class confirmation'),
+        (PURPOSE_CLASS_UPDATE, 'Class update'),
+        (PURPOSE_GENERAL, 'General'),
+    ]
+
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='email_messages')
+    purpose = models.CharField(max_length=30, choices=PURPOSE_CHOICES, default=PURPOSE_GENERAL)
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    to_email = models.CharField(max_length=254)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_SENT)
+    error_message = models.TextField(blank=True)
+    dedupe_key = models.CharField(max_length=120, unique=True, null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Client Email'
+        verbose_name_plural = 'Client Emails'
+        indexes = [
+            models.Index(fields=['client', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.client.full_name} email {self.status}"
+
+
 class WorkerAccount(models.Model):
     """Authentication account for PitStop workers to access worker portal"""
 

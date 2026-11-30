@@ -1,6 +1,7 @@
 """
 Email notification system for case notes, worker onboarding, and schedule updates
 """
+import hashlib
 import re
 
 from django.core.mail import send_mail
@@ -446,7 +447,7 @@ def send_text_message(
 
 
 def mission_hall_phone():
-    """Public front-desk number clients should call to confirm a class."""
+    """Public front-desk number clients can call about a class."""
     return (getattr(settings, 'MHH_PUBLIC_PHONE', '') or '(415) 626-1919').strip()
 
 
@@ -469,10 +470,7 @@ def _class_location(session):
 
 def class_confirmation_body(client, session):
     """
-    Short, plain-language confirmation. Many clients read English as a second
-    language, so this stays to one fact per sentence.
-
-    "Reply YES" lives in the body so the STOP footer cannot swallow it.
+    Short notice that they are signed up. We do not ask them to text back.
     """
     parts = [
         f'Hi {_class_first_name(client)}, you are signed up for {session.template.name} on {_class_when(session)}.'
@@ -480,7 +478,7 @@ def class_confirmation_body(client, session):
     location = _class_location(session)
     if location:
         parts.append(f'Where: {location}.')
-    parts.append(f'Reply YES to confirm you are coming, or call {mission_hall_phone()}.')
+    parts.append(f'Call {mission_hall_phone()} if you need to change this.')
     parts.append('Mission Hiring Hall.')
     return ' '.join(parts)
 
@@ -493,7 +491,7 @@ def class_updated_body(client, session):
     location = _class_location(session)
     if location:
         parts.append(f'Where: {location}.')
-    parts.append(f'Reply YES to confirm you are coming, or call {mission_hall_phone()}.')
+    parts.append(f'Call {mission_hall_phone()} if you cannot come.')
     parts.append('Mission Hiring Hall.')
     return ' '.join(parts)
 
@@ -514,39 +512,6 @@ def class_removed_body(client, session):
     )
 
 
-def class_yes_confirmed_body(client, session):
-    return (
-        f'Hi {_class_first_name(client)}, you are confirmed for {session.template.name} '
-        f'on {_class_when(session)}. See you then. Mission Hiring Hall.'
-    )
-
-
-_YES_REPLY = re.compile(r'^\s*(yes|y|confirmed|confirm)\s*[.!]*\s*$', re.IGNORECASE)
-
-
-def is_class_yes_reply(body):
-    return bool(_YES_REPLY.match((body or '').strip()))
-
-
-def _pending_class_confirmation(clients):
-    """Soonest upcoming unconfirmed registration across these clients."""
-    from .models_classes import ClassEnrollment
-
-    today = timezone.localdate()
-    return (
-        ClassEnrollment.objects.filter(
-            client__in=clients,
-            status='registered',
-            confirmed_at__isnull=True,
-            session__status='scheduled',
-            session__session_date__gte=today,
-        )
-        .select_related('client', 'session', 'session__template')
-        .order_by('session__session_date', 'session__start_time', 'id')
-        .first()
-    )
-
-
 def process_inbound_sms(
     from_phone,
     body,
@@ -555,7 +520,9 @@ def process_inbound_sms(
     provider_payload=None,
 ):
     """
-    Log an inbound text and, if it is YES, confirm the next upcoming class.
+    Log an inbound text so it shows in staff Messages.
+
+    A reply does not change the class roster. We do not ask clients to text back.
 
     Returns a small dict for the webhook. Never raises.
     """
@@ -585,19 +552,11 @@ def process_inbound_sms(
         logger.info('Inbound SMS from unknown number %s', from_phone)
         return {'ok': True, 'matched': False}
 
-    enrollment = None
-    if is_class_yes_reply(body):
-        enrollment = _pending_class_confirmation(matches)
-
-    client = enrollment.client if enrollment else matches[0]
+    client = matches[0]
     ClientTextMessage.objects.create(
         client=client,
         direction=ClientTextMessage.DIRECTION_INBOUND,
-        purpose=(
-            ClientTextMessage.PURPOSE_CLASS_CONFIRMATION
-            if is_class_yes_reply(body)
-            else ClientTextMessage.PURPOSE_GENERAL
-        ),
+        purpose=ClientTextMessage.PURPOSE_GENERAL,
         to_phone=to_phone,
         from_phone=from_phone,
         body=body,
@@ -606,42 +565,7 @@ def process_inbound_sms(
         provider_message_id=provider_message_id,
         provider_response=payload,
     )
-
-    if not enrollment:
-        return {'ok': True, 'matched': True, 'client_id': client.pk, 'confirmed': False}
-
-    enrollment.confirmed_at = timezone.now()
-    enrollment.save(update_fields=['confirmed_at'])
-
-    ack_outcome = 'skipped'
-    if _class_texts_enabled():
-        try:
-            log, _attempted = send_text_message(
-                client=client,
-                body=class_yes_confirmed_body(client, enrollment.session),
-                purpose=ClientTextMessage.PURPOSE_CLASS_CONFIRMATION,
-                dedupe_key=f'class-yes-ack:{enrollment.pk}',
-                require_enabled_flag=False,
-            )
-            if log.status == ClientTextMessage.STATUS_SENT:
-                ack_outcome = 'sent'
-            elif log.status == ClientTextMessage.STATUS_FAILED:
-                ack_outcome = 'failed'
-        except Exception:
-            logger.exception(
-                'YES confirmation ack failed for enrollment %s', enrollment.pk
-            )
-            ack_outcome = 'failed'
-
-    return {
-        'ok': True,
-        'matched': True,
-        'client_id': client.pk,
-        'confirmed': True,
-        'enrollment_id': enrollment.pk,
-        'session_id': enrollment.session_id,
-        'ack': ack_outcome,
-    }
+    return {'ok': True, 'matched': True, 'client_id': client.pk, 'confirmed': False}
 
 
 def class_confirmation_preview(client, session, today=None):
@@ -761,8 +685,124 @@ def send_class_roster_notice(enrollment, kind):
     return 'failed', log.error_message or 'Text could not be sent.'
 
 
+def record_client_email(
+    client,
+    *,
+    subject,
+    body,
+    to_email,
+    purpose='general',
+    status='sent',
+    error_message='',
+    dedupe_key=None,
+):
+    """Store an email on the client profile. Does not send it."""
+    from .models_extensions import ClientEmailMessage
+
+    to_email = (to_email or '').strip()
+    if not to_email:
+        return None
+    if dedupe_key:
+        existing = ClientEmailMessage.objects.filter(dedupe_key=dedupe_key).first()
+        if existing:
+            return existing
+    return ClientEmailMessage.objects.create(
+        client=client,
+        purpose=purpose,
+        subject=subject[:200],
+        body=body,
+        to_email=to_email,
+        status=status,
+        error_message=(error_message or '')[:500],
+        dedupe_key=dedupe_key or None,
+        sent_at=timezone.now() if status == ClientEmailMessage.STATUS_SENT else None,
+    )
+
+
+def _class_email_dedupe(prefix, session, enrollment, fingerprint=''):
+    digest = hashlib.sha256(fingerprint.encode()).hexdigest()[:16] if fingerprint else 'once'
+    return f'{prefix}:{session.pk}:{enrollment.pk}:{digest}'[:120]
+
+
+def send_class_roster_email(enrollment, kind):
+    """
+    Email one enrolled client that a class changed or was cancelled.
+
+    kind: 'updated' | 'cancelled'
+    Never raises.
+    """
+    from .models_extensions import ClientEmailMessage
+
+    if kind not in ('updated', 'cancelled'):
+        return 'skipped', ''
+
+    client = enrollment.client
+    session = enrollment.session
+    to_email = (client.email or '').strip()
+    if kind == 'updated':
+        subject = f'{session.template.name} has changed'
+        body = class_updated_body(client, session)
+        fingerprint = (
+            f'{session.template.name}|{session.session_date}|{session.start_time}|'
+            f'{session.end_time}|{_class_location(session)}'
+        )
+        dedupe_key = _class_email_dedupe('class-update-email', session, enrollment, fingerprint)
+    else:
+        subject = f'{session.template.name} was cancelled'
+        body = class_cancelled_body(client, session)
+        dedupe_key = _class_email_dedupe('class-cancelled-email', session, enrollment)
+
+    if not to_email:
+        return 'skipped', 'No email on file.'
+    if not _staff_email_can_send():
+        return 'disabled', 'Email is not set up.'
+
+    existing = ClientEmailMessage.objects.filter(
+        dedupe_key=dedupe_key,
+        status=ClientEmailMessage.STATUS_SENT,
+    ).first()
+    if existing:
+        return 'skipped', 'Email already sent for this change.'
+
+    try:
+        send_mail(
+            subject=subject,
+            message=body,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[to_email],
+            fail_silently=False,
+        )
+    except Exception as exc:
+        logger.error(
+            'Class %s email failed for client %s session %s: %s',
+            kind, client.pk, session.pk, exc, exc_info=True,
+        )
+        record_client_email(
+            client,
+            subject=subject,
+            body=body,
+            to_email=to_email,
+            purpose=ClientEmailMessage.PURPOSE_CLASS_UPDATE,
+            status=ClientEmailMessage.STATUS_FAILED,
+            error_message=str(exc),
+            dedupe_key=None,
+        )
+        return 'failed', 'Email could not be sent.'
+
+    record_client_email(
+        client,
+        subject=subject,
+        body=body,
+        to_email=to_email,
+        purpose=ClientEmailMessage.PURPOSE_CLASS_UPDATE,
+        status=ClientEmailMessage.STATUS_SENT,
+        dedupe_key=dedupe_key,
+    )
+    return 'sent', f'Email sent to {to_email}.'
+
+
 def notify_active_roster(session, kind):
-    """Text everyone still registered or marked attended on this session."""
+    """Text, and for a change or cancellation also email, everyone still on this session."""
     enrollments = list(
         session.enrollments.filter(status__in=['registered', 'attended']).select_related(
             'client', 'session', 'session__template'
@@ -773,23 +813,35 @@ def notify_active_roster(session, kind):
 
     sent = 0
     failed = 0
+    emailed = 0
+    email_failed = 0
     for enrollment in enrollments:
         outcome, _detail = send_class_roster_notice(enrollment, kind)
         if outcome == 'sent':
             sent += 1
         elif outcome == 'failed':
             failed += 1
+        if kind in ('updated', 'cancelled'):
+            email_outcome, _email_detail = send_class_roster_email(enrollment, kind)
+            if email_outcome == 'sent':
+                emailed += 1
+            elif email_outcome == 'failed':
+                email_failed += 1
 
     parts = []
     if sent:
         parts.append(f'Texted {sent} client{"s" if sent != 1 else ""}.')
     if failed:
         parts.append(f'{failed} text{"s" if failed != 1 else ""} failed.')
+    if emailed:
+        parts.append(f'Emailed {emailed} client{"s" if emailed != 1 else ""}.')
+    if email_failed:
+        parts.append(f'{email_failed} email{"s" if email_failed != 1 else ""} failed.')
     return ' '.join(parts)
 
 
 def notify_class_session_change(session, *, previous_status, details_changed):
-    """Text everyone still on the roster after a session edit or cancel."""
+    """Text and email everyone still on the roster after a session edit or cancel."""
     if session.status == 'cancelled' and previous_status != 'cancelled':
         kind = 'cancelled'
     elif details_changed and session.status == 'scheduled':
@@ -797,6 +849,168 @@ def notify_class_session_change(session, *, previous_status, details_changed):
     else:
         return ''
     return notify_active_roster(session, kind)
+
+
+def staff_review_sentence(result):
+    sent = result.get('sent') or 0
+    if sent == 1:
+        return 'Emailed 1 staff member to check that the class information is correct.'
+    if sent:
+        return f'Emailed {sent} staff members to check that the class information is correct.'
+    return ''
+
+
+def combine_roster_notes(notes):
+    sent = failed = emailed = email_failed = 0
+    for note in notes:
+        if not note:
+            continue
+        sent_match = re.search(r'Texted (\d+)', note)
+        failed_match = re.search(r'(\d+) texts? failed', note)
+        emailed_match = re.search(r'Emailed (\d+) client', note)
+        email_failed_match = re.search(r'(\d+) emails? failed', note)
+        if sent_match:
+            sent += int(sent_match.group(1))
+        if failed_match:
+            failed += int(failed_match.group(1))
+        if emailed_match:
+            emailed += int(emailed_match.group(1))
+        if email_failed_match:
+            email_failed += int(email_failed_match.group(1))
+    parts = []
+    if sent:
+        parts.append(f'Texted {sent} client{"s" if sent != 1 else ""}.')
+    if failed:
+        parts.append(f'{failed} text{"s" if failed != 1 else ""} failed.')
+    if emailed:
+        parts.append(f'Emailed {emailed} client{"s" if emailed != 1 else ""}.')
+    if email_failed:
+        parts.append(f'{email_failed} email{"s" if email_failed != 1 else ""} failed.')
+    return ' '.join(parts)
+
+
+def notify_session_saved(session, *, previous_status, previous_details, updated_by=''):
+    """
+    After a dated class is saved, text and email the roster when the date, time,
+    place, or cancelled status changed, and ask staff to check the class list.
+    """
+    details_changed = previous_details != (
+        session.session_date,
+        session.start_time,
+        session.end_time,
+        (session.location or '').strip(),
+    )
+    cancelled = session.status == 'cancelled' and previous_status != 'cancelled'
+    if details_changed and session.status == 'scheduled':
+        session.enrollments.filter(
+            status__in=['registered', 'attended'],
+            confirmed_at__isnull=False,
+        ).update(confirmed_at=None)
+    try:
+        roster_note = notify_class_session_change(
+            session,
+            previous_status=previous_status,
+            details_changed=details_changed,
+        )
+    except Exception:
+        logger.exception('Class change notices failed for session=%s', session.pk)
+        roster_note = ''
+    staff_note = ''
+    if details_changed or cancelled:
+        if cancelled:
+            intro = (
+                f'{session.template.name} on {session.session_date} was cancelled. '
+                'Please make sure the class list is correct.'
+            )
+        else:
+            intro = (
+                f'{session.template.name} changed. Please make sure the date, time, '
+                'and place are correct, and fix anything that is wrong.'
+            )
+        result = email_staff_class_review(
+            lines=[class_review_line(session)],
+            intro=intro,
+            updated_by=updated_by,
+        )
+        staff_note = staff_review_sentence(result)
+    return ' '.join(part for part in (roster_note, staff_note) if part)
+
+
+def announce_template_change(template, previous, updated_by=''):
+    """
+    Copy a class's new time and place onto upcoming dates that still matched
+    the old schedule, then text and email those rosters.
+
+    previous keys: name, start_time, end_time, location, facilitator.
+    Returns a note for the staff member who saved. Empty when nothing clients
+    or staff need to hear about.
+    """
+    name_changed = previous['name'] != template.name
+    schedule_changed = (
+        previous['start_time'] != template.start_time
+        or previous['end_time'] != template.end_time
+        or previous['location'] != (template.location or '').strip()
+    )
+    facilitator_changed = previous['facilitator'] != (template.facilitator or '').strip()
+    if not (name_changed or schedule_changed or facilitator_changed):
+        return ''
+
+    from .models_classes import ClassSession
+
+    today = timezone.localdate()
+    upcoming = list(
+        ClassSession.objects.filter(template=template, status='scheduled', session_date__gte=today)
+        .select_related('template')
+        .order_by('session_date', 'start_time')
+    )
+    notes = []
+    for session in upcoming:
+        inherited_schedule = (
+            session.start_time == previous['start_time']
+            and session.end_time == previous['end_time']
+            and (session.location or '').strip() == previous['location']
+        )
+        inherited_facilitator = (session.facilitator or '').strip() == previous['facilitator']
+        update_fields = []
+        if schedule_changed and inherited_schedule:
+            session.start_time = template.start_time
+            session.end_time = template.end_time
+            session.location = template.location
+            update_fields.extend(['start_time', 'end_time', 'location'])
+        if facilitator_changed and inherited_facilitator:
+            session.facilitator = template.facilitator
+            update_fields.append('facilitator')
+        if update_fields:
+            session.save(update_fields=update_fields)
+        client_facing = name_changed or (schedule_changed and inherited_schedule)
+        if not client_facing:
+            continue
+        session.enrollments.filter(
+            status__in=['registered', 'attended'],
+            confirmed_at__isnull=False,
+        ).update(confirmed_at=None)
+        try:
+            notes.append(notify_class_session_change(
+                session,
+                previous_status='scheduled',
+                details_changed=True,
+            ))
+        except Exception:
+            logger.exception('Class change notices failed for session=%s', session.pk)
+    result = email_staff_class_review(
+        lines=[class_review_line(session) for session in upcoming] or [
+            f'{template.name} — {template.start_time} to {template.end_time}'
+            + (f' — Where: {template.location}' if template.location else '')
+        ],
+        intro=(
+            f'{template.name} was updated. Please check the date, time, place, '
+            'and facilitator, and correct anything that is wrong.'
+        ),
+        updated_by=updated_by,
+    )
+    return ' '.join(
+        part for part in (combine_roster_notes(notes), staff_review_sentence(result)) if part
+    )
 
 
 def _staff_email_can_send():

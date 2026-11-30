@@ -1,8 +1,8 @@
 """
 Inbound SMS webhook for Azure Communication Services (via Event Grid).
 
-Clients reply YES to confirm a class. Every matched reply is also stored so it
-shows up in staff Messages.
+Every matched reply is stored so it shows up in staff Messages.
+A reply does not change who is signed up for a class.
 """
 import logging
 import secrets

@@ -20,7 +20,9 @@
         :class="{
           'is-outside': !cell.inMonth,
           'is-today': cell.isToday,
+          'is-picked': cell.inMonth && selectedDate === cell.key,
         }"
+        @click="openDay(cell)"
       >
         <span class="staff-cal-num">{{ cell.day }}</span>
         <button
@@ -29,7 +31,7 @@
           type="button"
           class="staff-cal-event"
           :class="[`is-${s.program || 'general'}`, { 'is-selected': selectedId === s.id, 'is-cancelled': s.status === 'cancelled' }]"
-          @click="select(s)"
+          @click.stop="select(s)"
         >
           <span class="staff-cal-event-name">{{ s.template_name }}</span>
           <span class="staff-cal-event-meta">
@@ -63,8 +65,11 @@ export interface CalendarSession {
   status: 'scheduled' | 'completed' | 'cancelled'
 }
 
-defineProps<{ selectedId?: number | null }>()
-const emit = defineEmits<{ select: [session: CalendarSession] }>()
+defineProps<{ selectedId?: number | null; selectedDate?: string }>()
+const emit = defineEmits<{
+  select: [session: CalendarSession]
+  create: [date: string]
+}>()
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -166,6 +171,11 @@ function shiftMonth(delta: number) {
 
 function select(session: CalendarSession) {
   emit('select', session)
+}
+
+function openDay(cell: { inMonth: boolean; key: string }) {
+  if (!cell.inMonth) return
+  emit('create', cell.key)
 }
 
 async function load() {

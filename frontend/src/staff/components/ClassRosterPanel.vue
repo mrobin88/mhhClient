@@ -83,9 +83,7 @@
     <p v-if="loading" class="staff-roster-empty">Loading roster…</p>
     <p v-else-if="roster.length === 0" class="staff-roster-empty">No one signed up yet.</p>
     <template v-else>
-      <p class="staff-roster-summary">
-        {{ confirmedCount }} confirmed · {{ waitingCount }} waiting for YES
-      </p>
+      <p class="staff-roster-summary">{{ roster.length }} signed up</p>
       <div
         v-for="r in roster"
         :key="r.enrollment_id"
@@ -98,14 +96,9 @@
           >
             {{ displayName(r) }}
           </RouterLink>
+          <span class="staff-roster-meta">{{ r.email || 'No email' }}</span>
           <span class="staff-roster-meta">{{ r.phone || 'No phone' }}</span>
         </div>
-        <span
-          class="staff-roster-badge"
-          :class="r.confirmed ? 'is-yes' : 'is-wait'"
-        >
-          {{ r.confirmed ? 'Confirmed' : 'Waiting for YES' }}
-        </span>
         <select
           class="staff-input staff-roster-status"
           :value="r.status"
@@ -145,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { staffFetch } from '../api'
 import { friendlyError, networkErrorMessage } from '../utils/errors'
@@ -196,9 +189,6 @@ const busy = ref(false)
 const busyId = ref<number | null>(null)
 const pending = ref<'cancel' | 'delete' | null>(null)
 const pendingRemoveId = ref<number | null>(null)
-
-const confirmedCount = computed(() => roster.value.filter((r) => r.confirmed).length)
-const waitingCount = computed(() => roster.value.filter((r) => !r.confirmed).length)
 
 function displayName(entry: RosterEntry) {
   const last = (entry.last_name || '').trim()

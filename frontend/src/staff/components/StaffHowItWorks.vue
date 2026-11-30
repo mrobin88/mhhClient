@@ -218,7 +218,7 @@ const screens = [
   },
   {
     name: 'Classes',
-    body: 'The calendar shows class dates as boxes. Click a box for the name list, mark who is here, and print a sign-in sheet with each person\'s name, phone, and email plus blank sign-in and sign-out columns. Changing a date, time, or place texts the people signed up. Email staff to check classes asks every staff member to correct anything that is wrong. Classes are grouped by program (City Build, Pit Stop, CAPSA, Guard Card, General). Guard Card signup offers orientation and required training. Removing someone texts that we are working on a new date. Cancel keeps the date; delete removes it.',
+    body: 'Click an empty day to add a class in the side panel. Click a class to change that date, see who is signed up, and print the sign-in sheet. Changing a date, time, or place texts and emails the people signed up. The message tells them the new details and does not ask them to reply. Those texts and emails also show on the client profile. Email staff to check classes asks every staff member to correct anything that is wrong. Classes are grouped by program (City Build, Pit Stop, CAPSA, Guard Card, General). Guard Card signup offers orientation and required training. Removing someone texts that we are working on a new date. Cancel keeps the date; delete removes it.',
     links: [{ to: '/classes', label: 'Open Classes' }],
   },
   {

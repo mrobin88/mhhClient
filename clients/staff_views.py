@@ -21,7 +21,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Client, CaseNote
-from .models_extensions import ClientTextMessage
+from .models_extensions import ClientEmailMessage, ClientTextMessage
 from .staff_serializers import (
     StaffCaseNoteSerializer,
     StaffClientCreateSerializer,
@@ -283,6 +283,48 @@ def staff_client_detail(request, pk):
             status=status.HTTP_400_BAD_REQUEST,
         )
     return Response(StaffClientDetailSerializer(client).data)
+
+
+@api_view(['GET'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_client_communications(request, pk):
+    """Texts and emails the system has exchanged with this client."""
+    if not request.user.is_staff:
+        return Response({'error': 'Staff access required.'}, status=status.HTTP_403_FORBIDDEN)
+    if not Client.objects.filter(pk=pk).exists():
+        return Response({'error': 'Client not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    rows = []
+    texts = ClientTextMessage.objects.filter(client_id=pk).order_by('-created_at')[:80]
+    for msg in texts:
+        outbound = msg.direction == ClientTextMessage.DIRECTION_OUTBOUND
+        rows.append({
+            'id': f'text-{msg.pk}',
+            'channel': 'text',
+            'direction': msg.direction,
+            'purpose': msg.get_purpose_display(),
+            'status': msg.get_status_display(),
+            'address': msg.to_phone if outbound else msg.from_phone,
+            'subject': '',
+            'body': msg.body,
+            'at': msg.sent_at or msg.received_at or msg.created_at,
+        })
+    emails = ClientEmailMessage.objects.filter(client_id=pk).order_by('-created_at')[:80]
+    for msg in emails:
+        rows.append({
+            'id': f'email-{msg.pk}',
+            'channel': 'email',
+            'direction': 'outbound',
+            'purpose': msg.get_purpose_display(),
+            'status': msg.get_status_display(),
+            'address': msg.to_email,
+            'subject': msg.subject,
+            'body': msg.body,
+            'at': msg.sent_at or msg.created_at,
+        })
+    rows.sort(key=lambda row: row['at'] or timezone.now(), reverse=True)
+    return Response({'results': rows[:80]})
 
 
 @api_view(['GET', 'POST'])

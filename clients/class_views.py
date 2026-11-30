@@ -13,7 +13,7 @@ import logging
 import re
 
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
@@ -127,6 +127,18 @@ def _session_summary(session):
     }
 
 
+def _roster_contact(enrollment):
+    client = enrollment.client
+    last = (client.last_name or '').strip()
+    first = (client.first_name or '').strip()
+    name = ', '.join(part for part in (last, first) if part) or (client.full_name or '')
+    return {
+        'name': name,
+        'email': client.email or '',
+        'phone': client.phone or '',
+    }
+
+
 def _enrollment_payload(enrollment):
     client = enrollment.client
     return {
@@ -217,23 +229,9 @@ def _review_email_error(result):
 
 
 def _combine_text_notes(notes):
-    sent = 0
-    failed = 0
-    for note in notes:
-        if not note:
-            continue
-        sent_match = re.search(r'Texted (\d+)', note)
-        failed_match = re.search(r'(\d+) texts? failed', note)
-        if sent_match:
-            sent += int(sent_match.group(1))
-        if failed_match:
-            failed += int(failed_match.group(1))
-    parts = []
-    if sent:
-        parts.append(f'Texted {sent} client{"s" if sent != 1 else ""}.')
-    if failed:
-        parts.append(f'{failed} text{"s" if failed != 1 else ""} failed.')
-    return ' '.join(parts)
+    from .notifications import combine_roster_notes
+
+    return combine_roster_notes(notes)
 
 
 def _append_notes(message, *notes):
@@ -816,77 +814,14 @@ def staff_class_template_update(request, template_id):
         return Response(exc.message_dict, status=status.HTTP_400_BAD_REQUEST)
     template.save()
 
-    text_note = ''
-    email_note = ''
-    name_changed = previous['name'] != template.name
-    schedule_changed = (
-        previous['start_time'] != template.start_time
-        or previous['end_time'] != template.end_time
-        or previous['location'] != (template.location or '').strip()
+    from .notifications import announce_template_change
+
+    note = announce_template_change(
+        template,
+        previous,
+        updated_by=staff_display_name(request.user),
     )
-    facilitator_changed = previous['facilitator'] != (template.facilitator or '').strip()
-    if name_changed or schedule_changed or facilitator_changed:
-        from .notifications import (
-            class_review_line,
-            email_staff_class_review,
-            notify_class_session_change,
-        )
-
-        today = timezone.localdate()
-        upcoming = list(
-            template.sessions.filter(status='scheduled', session_date__gte=today)
-            .select_related('template')
-            .order_by('session_date', 'start_time')
-        )
-        notes = []
-        for session in upcoming:
-            inherited_schedule = (
-                session.start_time == previous['start_time']
-                and session.end_time == previous['end_time']
-                and (session.location or '').strip() == previous['location']
-            )
-            inherited_facilitator = (session.facilitator or '').strip() == previous['facilitator']
-            update_fields = []
-            if schedule_changed and inherited_schedule:
-                session.start_time = template.start_time
-                session.end_time = template.end_time
-                session.location = template.location
-                update_fields.extend(['start_time', 'end_time', 'location'])
-            if facilitator_changed and inherited_facilitator:
-                session.facilitator = template.facilitator
-                update_fields.append('facilitator')
-            if update_fields:
-                session.save(update_fields=update_fields)
-            client_facing = name_changed or (schedule_changed and inherited_schedule)
-            if not client_facing:
-                continue
-            session.enrollments.filter(
-                status__in=['registered', 'attended'],
-                confirmed_at__isnull=False,
-            ).update(confirmed_at=None)
-            try:
-                notes.append(notify_class_session_change(
-                    session,
-                    previous_status='scheduled',
-                    details_changed=True,
-                ))
-            except Exception:
-                logger.exception('Class change texts failed for session=%s', session.pk)
-        text_note = _combine_text_notes(notes)
-        result = email_staff_class_review(
-            lines=[class_review_line(session) for session in upcoming] or [
-                f'{template.name} — {template.start_time} to {template.end_time}'
-                + (f' — Where: {template.location}' if template.location else '')
-            ],
-            intro=(
-                f'{template.name} was updated. Please check the date, time, place, '
-                'and facilitator, and correct anything that is wrong.'
-            ),
-            updated_by=staff_display_name(request.user),
-        )
-        email_note = _review_email_message(result)
-
-    message = _append_notes(f'Updated "{template.name}".', text_note, email_note)
+    message = _append_notes(f'Updated "{template.name}".', note)
     return Response({'message': message, 'template': _template_summary(template)})
 
 
@@ -1013,10 +948,20 @@ def staff_class_template_sessions(request, template_id):
         return Response({'error': 'Class not found.'}, status=status.HTTP_404_NOT_FOUND)
 
     today = timezone.localdate()
+    roster = ClassEnrollment.objects.filter(
+        status__in=['registered', 'attended'],
+    ).select_related('client').order_by('client__last_name', 'client__first_name')
     sessions = _annotate_session_counts(
-        template.sessions.filter(session_date__gte=today).select_related('template')
+        template.sessions.filter(session_date__gte=today)
+        .select_related('template')
+        .prefetch_related(Prefetch('enrollments', queryset=roster, to_attr='roster_rows'))
     ).order_by('session_date', 'start_time')
-    return Response({'results': [_session_summary(s) for s in sessions]})
+    results = []
+    for session in sessions:
+        summary = _session_summary(session)
+        summary['roster'] = [_roster_contact(enrollment) for enrollment in session.roster_rows]
+        results.append(summary)
+    return Response({'results': results})
 
 
 @api_view(['POST'])
@@ -1162,54 +1107,15 @@ def staff_class_session_update(request, session_id):
     except ValidationError as exc:
         return Response(exc.message_dict, status=status.HTTP_400_BAD_REQUEST)
     session.save()
-    details_changed = previous_details != (
-        session.session_date,
-        session.start_time,
-        session.end_time,
-        (session.location or '').strip(),
-    )
-    if details_changed and session.status == 'scheduled':
-        session.enrollments.filter(
-            status__in=['registered', 'attended'],
-            confirmed_at__isnull=False,
-        ).update(confirmed_at=None)
-    from .notifications import notify_class_session_change
+    from .notifications import notify_session_saved
 
-    try:
-        text_note = notify_class_session_change(
-            session,
-            previous_status=previous_status,
-            details_changed=details_changed,
-        )
-    except Exception:
-        logging.getLogger('clients').exception(
-            'Class change texts failed for session=%s', session.pk
-        )
-        text_note = ''
-    email_note = ''
-    client_facing = bool(text_note) or (
-        details_changed or (session.status == 'cancelled' and previous_status != 'cancelled')
+    note = notify_session_saved(
+        session,
+        previous_status=previous_status,
+        previous_details=previous_details,
+        updated_by=staff_display_name(request.user),
     )
-    if client_facing:
-        from .notifications import class_review_line, email_staff_class_review
-
-        if session.status == 'cancelled' and previous_status != 'cancelled':
-            intro = (
-                f'{session.template.name} on {session.session_date} was cancelled. '
-                'Please make sure the class list is correct.'
-            )
-        else:
-            intro = (
-                f'{session.template.name} changed. Please make sure the date, time, '
-                'and place are correct, and fix anything that is wrong.'
-            )
-        result = email_staff_class_review(
-            lines=[class_review_line(session)],
-            intro=intro,
-            updated_by=staff_display_name(request.user),
-        )
-        email_note = _review_email_message(result)
-    message = _append_notes('Session updated.', text_note, email_note)
+    message = _append_notes('Session updated.', note)
     return Response({'message': message, 'session': _session_summary(session)})
 
 

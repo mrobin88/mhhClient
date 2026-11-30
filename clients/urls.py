@@ -43,6 +43,7 @@ from .staff_views import (
     staff_client_create,
     staff_client_detail,
     staff_client_notes,
+    staff_client_communications,
     staff_client_pitstop_promote,
     staff_password_reset,
     staff_password_reset_confirm,
@@ -170,6 +171,11 @@ urlpatterns = [
     ),
     path('staff/clients/<int:pk>/', staff_client_detail, name='staff-client-detail'),
     path('staff/clients/<int:pk>/notes/', staff_client_notes, name='staff-client-notes'),
+    path(
+        'staff/clients/<int:pk>/communications/',
+        staff_client_communications,
+        name='staff-client-communications',
+    ),
     path(
         'staff/clients/<int:pk>/pitstop/promote/',
         staff_client_pitstop_promote,

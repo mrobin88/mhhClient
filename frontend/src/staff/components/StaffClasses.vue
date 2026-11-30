@@ -14,9 +14,10 @@
         </button>
       </div>
       <p class="text-xs text-stone-500 mb-3">
-        Use the calendar to see when classes are set. Click a box for the sign-up list,
-        mark who is here, and print the roster. Changing a date, time, or place texts the
-        people signed up. Email staff asks them to check that the class information is correct.
+        Click an empty day to add a class. Click a class to change that date or open the
+        name list. Each date lists who is signed up and their email. Changing a date,
+        time, or place texts and emails the people signed up. The message does not ask
+        them to reply.
       </p>
       <div class="flex flex-wrap gap-2 mb-3">
         <button
@@ -32,36 +33,11 @@
       <ClassMonthCalendar
         ref="calendarRef"
         :selected-id="selectedSession?.id"
+        :selected-date="drawerDate"
         @select="onCalendarSelect"
+        @create="onCalendarCreate"
       />
-
-      <div v-if="selectedSession" id="class-roster-panel" class="staff-cal-roster">
-        <div class="staff-cal-roster-head">
-          <div>
-            <h4>{{ selectedSession.template_name }}</h4>
-            <p>
-              {{ formatSessionDate(selectedSession.session_date) }}
-              · {{ formatTimeRange(selectedSession.start_time, selectedSession.end_time) }}
-              <span v-if="selectedSession.location"> · {{ selectedSession.location }}</span>
-              <span v-if="selectedSession.facilitator"> · {{ selectedSession.facilitator }}</span>
-              · {{ selectedSession.enrolled_count }}/{{ selectedSession.capacity }} signed up
-            </p>
-          </div>
-          <button type="button" class="staff-btn staff-btn-ghost staff-btn-sm" @click="selectedSession = null">
-            Close
-          </button>
-        </div>
-        <ClassRosterPanel
-          :session-id="selectedSession.id"
-          :session-name="selectedSession.template_name"
-          :session-date="selectedSession.session_date"
-          :session-status="selectedSession.status"
-          @changed="onSelectedRosterChanged"
-          @cancelled="onSelectedCancelled"
-          @deleted="onSelectedDeleted"
-        />
-      </div>
-      <p v-else class="staff-cal-hint">Click a class on the calendar to open the name list.</p>
+      <p class="staff-cal-hint">Click a day to add a class. Click a class to change it.</p>
 
       <form v-if="showCreateForm || editingTemplateId" class="space-y-3 border border-stone-200 rounded-xl p-3 mb-3" @submit.prevent="submitTemplate">
         <p class="text-sm font-semibold text-stone-700">
@@ -159,7 +135,7 @@
         </div>
 
         <button type="submit" class="staff-btn staff-btn-primary w-full" :disabled="creating">
-          {{ creating ? 'Saving…' : editingTemplateId ? 'Save class' : 'Create class' }}
+          {{ templateSaveLabel }}
         </button>
       </form>
 
@@ -293,46 +269,32 @@
                 :key="s.id"
                 class="staff-stat-tile"
               >
-                <div class="flex items-center gap-2">
-                  <button type="button" class="min-w-0 flex-1 flex items-center justify-between gap-2 text-left" @click="toggleSessionRoster(s.id)">
-                    <span class="text-sm">
-                      {{ formatSessionDate(s.session_date) }} · {{ formatTimeRange(s.start_time, s.end_time) }}
-                      <span v-if="s.location" class="text-stone-500"> · {{ s.location }}</span>
+                <div class="flex items-start gap-2">
+                  <button type="button" class="min-w-0 flex-1 text-left" @click="toggleSessionRoster(s.id)">
+                    <span class="flex items-center justify-between gap-2">
+                      <span class="text-sm">
+                        {{ formatSessionDate(s.session_date) }} · {{ formatTimeRange(s.start_time, s.end_time) }}
+                        <span v-if="s.location" class="text-stone-500"> · {{ s.location }}</span>
+                      </span>
+                      <span
+                        class="text-[10px] uppercase font-bold tracking-wide rounded-full px-2 py-0.5 shrink-0"
+                        :class="s.status === 'cancelled' ? 'bg-red-100 text-red-700' : s.spots_remaining > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'"
+                      >
+                        {{ s.status === 'cancelled' ? 'Cancelled' : `${s.enrolled_count}/${s.capacity}` }}
+                      </span>
                     </span>
-                    <span
-                      class="text-[10px] uppercase font-bold tracking-wide rounded-full px-2 py-0.5 shrink-0"
-                      :class="s.status === 'cancelled' ? 'bg-red-100 text-red-700' : s.spots_remaining > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'"
-                    >
-                      {{ s.status === 'cancelled' ? 'Cancelled' : `${s.enrolled_count}/${s.capacity}` }}
+                    <span class="staff-session-people">
+                      <template v-if="!(s.roster || []).length">No one signed up</template>
+                      <template v-else>
+                        <span v-for="(person, index) in (s.roster || []).slice(0, 4)" :key="`${s.id}-${index}`">
+                          {{ person.name }} · {{ person.email || 'No email' }}<template v-if="index < Math.min((s.roster || []).length, 4) - 1">; </template>
+                        </span>
+                        <template v-if="(s.roster || []).length > 4"> +{{ (s.roster || []).length - 4 }} more</template>
+                      </template>
                     </span>
                   </button>
-                  <button type="button" class="text-xs font-semibold staff-link" @click="startEditSession(s)">Edit</button>
+                  <button type="button" class="text-xs font-semibold staff-link shrink-0" @click="startEditSession(s, t)">Edit</button>
                 </div>
-                <p v-if="s.status !== 'cancelled' && s.enrolled_count" class="text-[11px] text-stone-500 pl-0.5">
-                  {{ s.confirmed_count }} confirmed · {{ Math.max(s.enrolled_count - s.confirmed_count, 0) }} waiting for YES
-                </p>
-
-                <form
-                  v-if="editingSessionId === s.id"
-                  class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2"
-                  @submit.prevent="submitSessionEdit(t.id)"
-                >
-                  <input v-model="sessionForm.session_date" type="date" class="staff-input" aria-label="Session date" />
-                  <select v-model="sessionForm.status" class="staff-input" aria-label="Session status">
-                    <option value="scheduled">Scheduled</option>
-                    <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                  <input v-model="sessionForm.start_time" type="time" class="staff-input" aria-label="Start time" />
-                  <input v-model="sessionForm.end_time" type="time" class="staff-input" aria-label="End time" />
-                  <input v-model="sessionForm.location" class="staff-input" placeholder="Location" />
-                  <input v-model="sessionForm.facilitator" class="staff-input" placeholder="Facilitator" />
-                  <input v-model.number="sessionForm.capacity" type="number" min="1" class="staff-input" placeholder="Capacity" />
-                  <div class="flex gap-2">
-                    <button type="submit" class="staff-btn staff-btn-primary flex-1" :disabled="savingSession">Save</button>
-                    <button type="button" class="staff-btn staff-btn-secondary" @click="editingSessionId = null">Cancel</button>
-                  </div>
-                </form>
 
                 <div v-if="expandedSessionId === s.id" class="mt-2">
                   <ClassRosterPanel
@@ -354,10 +316,115 @@
       </div>
     </div>
   </section>
+
+  <Teleport to="body">
+    <div v-if="drawerMode" class="staff-cal-scrim" @click="closeDrawer"></div>
+    <aside
+      v-if="drawerMode"
+      class="staff-cal-drawer"
+      role="dialog"
+      aria-label="Class details"
+    >
+      <div class="staff-cal-drawer-head">
+        <div class="min-w-0">
+          <h4>{{ drawerMode === 'create' ? 'Add a class' : selectedSession?.template_name }}</h4>
+          <p class="staff-cal-drawer-kicker">
+            {{ drawerMode === 'create' ? formatSessionDate(drawerDate) : selectedSession ? sessionHeadline(selectedSession) : '' }}
+          </p>
+        </div>
+        <button type="button" class="staff-btn staff-btn-ghost staff-btn-sm" @click="closeDrawer">
+          Close
+        </button>
+      </div>
+
+      <form v-if="drawerMode === 'create'" class="space-y-3" @submit.prevent="submitTemplate">
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Program</label>
+          <select v-model="form.program" class="staff-input" @change="onProgramChange">
+            <option v-for="opt in PROGRAM_COLUMNS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </div>
+        <div v-if="form.program === 'guard_card'" class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Class</label>
+          <select v-model="form.category" class="staff-input" @change="onGuardClassChange">
+            <option v-for="opt in GUARD_CARD_CLASS_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </div>
+        <div v-else class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Class name</label>
+          <input v-model="form.name" type="text" class="staff-input" placeholder="e.g. Resume Workshop" />
+        </div>
+        <div v-if="form.program !== 'guard_card'" class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Category</label>
+          <select v-model="form.category" class="staff-input">
+            <option v-for="opt in CATEGORY_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-stone-600">Start</label>
+            <input v-model="form.start_time" type="time" class="staff-input" />
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-stone-600">End</label>
+            <input v-model="form.end_time" type="time" class="staff-input" />
+          </div>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Location</label>
+          <input v-model="form.location" type="text" class="staff-input" placeholder="Room or address" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Facilitator</label>
+          <input v-model="form.facilitator" type="text" class="staff-input" placeholder="Who is running it" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-stone-600">Seats</label>
+          <input v-model.number="form.capacity" type="number" min="1" class="staff-input" />
+        </div>
+        <button type="submit" class="staff-btn staff-btn-primary w-full" :disabled="creating">
+          {{ creating ? 'Saving…' : 'Add this class' }}
+        </button>
+      </form>
+
+      <template v-else-if="selectedSession">
+        <ClassRosterPanel
+          :session-id="selectedSession.id"
+          :session-name="selectedSession.template_name"
+          :session-date="selectedSession.session_date"
+          :session-status="selectedSession.status"
+          @changed="onSelectedRosterChanged"
+          @cancelled="onSelectedCancelled"
+          @deleted="onSelectedDeleted"
+        />
+        <form class="staff-cal-drawer-edit space-y-3" @submit.prevent="submitSessionEdit(selectedSession.template_id)">
+          <p class="text-xs text-stone-500">
+            People signed up get a text and an email if you change the date, time, or place.
+          </p>
+          <div class="grid grid-cols-2 gap-3">
+            <input v-model="sessionForm.session_date" type="date" class="staff-input" aria-label="Session date" />
+            <select v-model="sessionForm.status" class="staff-input" aria-label="Session status">
+              <option value="scheduled">Scheduled</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <input v-model="sessionForm.start_time" type="time" class="staff-input" aria-label="Start time" />
+            <input v-model="sessionForm.end_time" type="time" class="staff-input" aria-label="End time" />
+          </div>
+          <input v-model="sessionForm.location" class="staff-input" placeholder="Location" />
+          <input v-model="sessionForm.facilitator" class="staff-input" placeholder="Facilitator" />
+          <input v-model.number="sessionForm.capacity" type="number" min="1" class="staff-input" placeholder="Seats" />
+          <button type="submit" class="staff-btn staff-btn-primary w-full" :disabled="savingSession">
+            {{ sessionSaveLabel }}
+          </button>
+        </form>
+      </template>
+    </aside>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { staffFetch } from '../api'
 import { friendlyError, networkErrorMessage } from '../utils/errors'
 import { useToast } from '../composables/useToast'
@@ -369,6 +436,8 @@ import StaffTip from './StaffTip.vue'
 const toast = useToast()
 const calendarRef = ref<{ reload: () => Promise<void> } | null>(null)
 const selectedSession = ref<CalendarSession | null>(null)
+const drawerMode = ref<'create' | 'edit' | null>(null)
+const drawerDate = ref('')
 const emailingStaff = ref(false)
 
 const PROGRAM_COLUMNS = [
@@ -431,6 +500,12 @@ interface ClassTemplate {
   upcoming_sessions_count: number
 }
 
+interface RosterContact {
+  name: string
+  email: string
+  phone: string
+}
+
 interface ClassSessionSummary {
   id: number
   session_date: string
@@ -443,6 +518,7 @@ interface ClassSessionSummary {
   confirmed_count: number
   spots_remaining: number
   status: 'scheduled' | 'completed' | 'cancelled'
+  roster?: RosterContact[]
 }
 
 const templates = ref<ClassTemplate[]>([])
@@ -516,6 +592,53 @@ function formatSessionDate(dateStr: string) {
   if (Number.isNaN(d.getTime())) return dateStr
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 }
+
+function sessionHeadline(session: { session_date: string; start_time: string; end_time: string; status: string; enrolled_count: number; capacity: number }) {
+  const when = `${formatSessionDate(session.session_date)} · ${formatTimeRange(session.start_time, session.end_time)}`
+  const count = session.status === 'cancelled'
+    ? 'Cancelled'
+    : `${session.enrolled_count}/${session.capacity} signed up`
+  return `${when} · ${count}`
+}
+
+function sameClock(left: string, right: string) {
+  return (left || '').slice(0, 5) === (right || '').slice(0, 5)
+}
+
+const templateSaveLabel = computed(() => {
+  if (creating.value) return 'Saving…'
+  if (!editingTemplateId.value) return 'Create class'
+  const current = templates.value.find((t) => t.id === editingTemplateId.value)
+  const name = form.program === 'guard_card' ? (guardCardLabel(form.category) || form.name) : form.name
+  const changed = Boolean(current && (
+    current.name !== name
+    || !sameClock(current.start_time, form.start_time)
+    || !sameClock(current.end_time, form.end_time)
+    || (current.location || '') !== form.location.trim()
+  ))
+  if (changed) return `Update on ${name || 'this class'} — text and email`
+  return 'Save class'
+})
+
+const sessionWillNotify = computed(() => {
+  const session = selectedSession.value
+  if (!session) return false
+  const cancelling = sessionForm.status === 'cancelled' && session.status !== 'cancelled'
+  return (
+    sessionForm.session_date !== session.session_date
+    || !sameClock(sessionForm.start_time, session.start_time)
+    || !sameClock(sessionForm.end_time, session.end_time)
+    || (sessionForm.location || '').trim() !== (session.location || '').trim()
+    || cancelling
+  )
+})
+
+const sessionSaveLabel = computed(() => {
+  if (savingSession.value) return 'Saving…'
+  const name = selectedSession.value?.template_name || 'this class'
+  if (sessionWillNotify.value) return `Update on ${name} — text and email`
+  return 'Save changes'
+})
 
 function formatTimeRange(start: string, end: string) {
   const fmt = (t: string) => {
@@ -671,6 +794,7 @@ async function submitTemplate() {
     resetForm()
     showCreateForm.value = false
     editingTemplateId.value = null
+    closeDrawer()
     await loadTemplates()
     calendarRef.value?.reload()
   } catch (e) {
@@ -757,11 +881,42 @@ async function toggleSessionRoster(sessionId: number) {
   expandedSessionId.value = expandedSessionId.value === sessionId ? null : sessionId
 }
 
-function onCalendarSelect(session: CalendarSession) {
+function fillSessionForm(session: { session_date: string; start_time: string; end_time: string; location: string; facilitator: string; capacity: number; status: CalendarSession['status'] }) {
+  sessionForm.session_date = session.session_date
+  sessionForm.start_time = (session.start_time || '').slice(0, 5)
+  sessionForm.end_time = (session.end_time || '').slice(0, 5)
+  sessionForm.location = session.location || ''
+  sessionForm.facilitator = session.facilitator || ''
+  sessionForm.capacity = session.capacity
+  sessionForm.status = session.status
+}
+
+function openSessionDrawer(session: CalendarSession) {
+  drawerMode.value = 'edit'
+  drawerDate.value = session.session_date
   selectedSession.value = session
-  nextTick(() => {
-    document.getElementById('class-roster-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  })
+  editingSessionId.value = null
+  fillSessionForm(session)
+}
+
+function onCalendarSelect(session: CalendarSession) {
+  openSessionDrawer(session)
+}
+
+function onCalendarCreate(date: string) {
+  drawerMode.value = 'create'
+  drawerDate.value = date
+  selectedSession.value = null
+  editingSessionId.value = null
+  resetForm()
+  form.recurrence = 'none'
+  form.session_date = date
+}
+
+function closeDrawer() {
+  drawerMode.value = null
+  drawerDate.value = ''
+  selectedSession.value = null
 }
 
 async function emailStaffToReview() {
@@ -804,7 +959,7 @@ function onSelectedCancelled() {
 function onSelectedDeleted() {
   const templateId = selectedSession.value?.template_id
   const sessionId = selectedSession.value?.id
-  selectedSession.value = null
+  closeDrawer()
   if (templateId && sessionId) onSessionDeleted(templateId, sessionId)
   else calendarRef.value?.reload()
 }
@@ -843,22 +998,31 @@ async function deleteTemplate(t: ClassTemplate) {
   }
 }
 
-function startEditSession(session: ClassSessionSummary) {
-  editingSessionId.value = session.id
-  sessionForm.session_date = session.session_date
-  sessionForm.start_time = session.start_time.slice(0, 5)
-  sessionForm.end_time = session.end_time.slice(0, 5)
-  sessionForm.location = session.location
-  sessionForm.facilitator = session.facilitator
-  sessionForm.capacity = session.capacity
-  sessionForm.status = session.status
+function startEditSession(session: ClassSessionSummary, template: ClassTemplate) {
+  openSessionDrawer({
+    id: session.id,
+    template_id: template.id,
+    template_name: template.name,
+    program: template.program,
+    program_display: template.program_display,
+    session_date: session.session_date,
+    start_time: session.start_time,
+    end_time: session.end_time,
+    location: session.location,
+    facilitator: session.facilitator,
+    capacity: session.capacity,
+    enrolled_count: session.enrolled_count,
+    spots_remaining: session.spots_remaining,
+    status: session.status,
+  })
 }
 
 async function submitSessionEdit(templateId: number) {
-  if (!editingSessionId.value || savingSession.value) return
+  const sessionId = selectedSession.value?.id || editingSessionId.value
+  if (!sessionId || savingSession.value) return
   savingSession.value = true
   try {
-    const resp = await staffFetch(`/api/staff/classes/sessions/${editingSessionId.value}/`, {
+    const resp = await staffFetch(`/api/staff/classes/sessions/${sessionId}/`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sessionForm),
@@ -871,6 +1035,7 @@ async function submitSessionEdit(templateId: number) {
     toast.success(body?.message || 'Session updated.')
     if (selectedSession.value && body?.session && selectedSession.value.id === body.session.id) {
       selectedSession.value = { ...selectedSession.value, ...body.session }
+      if (body.session.session_date) drawerDate.value = body.session.session_date
     }
     editingSessionId.value = null
     await Promise.all([loadSessions(templateId), loadTemplates()])

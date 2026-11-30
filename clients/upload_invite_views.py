@@ -149,12 +149,36 @@ def staff_client_upload_invites(request, pk):
         if not client.email:
             invite.delete()
             return Response({'email': ['This client does not have an email address.']}, status=400)
-        send_mail(
-            'Secure document upload link',
-            message,
-            settings.DEFAULT_FROM_EMAIL,
-            [client.email],
-            fail_silently=False,
+        subject = 'Secure document upload link'
+        try:
+            send_mail(
+                subject,
+                message,
+                settings.DEFAULT_FROM_EMAIL,
+                [client.email],
+                fail_silently=False,
+            )
+        except Exception as exc:
+            from .notifications import record_client_email
+
+            record_client_email(
+                client,
+                subject=subject,
+                body=message,
+                to_email=client.email,
+                status='failed',
+                error_message=str(exc),
+            )
+            invite.delete()
+            return Response({'email': ['The email could not be sent.']}, status=400)
+        from .notifications import record_client_email
+
+        record_client_email(
+            client,
+            subject=subject,
+            body=message,
+            to_email=client.email,
+            dedupe_key=f'document-upload-invite-email:{invite.pk}',
         )
         delivery_detail = f'Email sent to {client.email}.'
     elif delivery == 'sms':

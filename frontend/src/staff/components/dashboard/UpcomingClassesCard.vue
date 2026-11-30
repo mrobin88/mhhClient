@@ -50,9 +50,6 @@
                 >
                   {{ s.spots_remaining > 0 ? `${s.spots_remaining} open` : 'full' }}
                 </span>
-                <span v-if="s.enrolled_count" class="text-[10px] text-stone-500">
-                  {{ s.confirmed_count }} confirmed
-                </span>
               </span>
             </button>
 

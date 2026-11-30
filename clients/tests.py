@@ -23,6 +23,7 @@ from clients.models import Document, DocumentUploadInvite, PitStopApplication
 from clients.models_classes import ClassEnrollment, ClassSession, ClassTemplate
 from clients.notifications import _to_e164_us, _compose_sms_body, send_phone_text_message
 from clients.models_extensions import (
+    ClientEmailMessage,
     ClientTextMessage,
     WorkerAccount,
     WorkerDailyFeedback,
@@ -2186,7 +2187,8 @@ class ClassConfirmationSmsTests(TestCase):
     def test_signup_text_includes_the_mission_hall_phone(self):
         body = self._preview().json()['body']
         self.assertIn('(415) 626-1919', body)
-        self.assertIn('Reply YES', body)
+        self.assertNotIn('Reply YES', body)
+        self.assertIn('change this', body)
 
     def _enroll(self, sms_client_mock):
         sms_client_mock.return_value.send.return_value = self._sent_result()
@@ -2218,6 +2220,62 @@ class ClassConfirmationSmsTests(TestCase):
         self.assertIn('169 11th St', update.body)
         self.assertIn('10:30 AM', update.body)
         self.assertIn('(415) 626-1919', update.body)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+    @patch('clients.notifications._sms_client')
+    def test_editing_a_class_emails_the_roster_and_shows_on_the_profile(self, sms_client_mock):
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.core import mail
+        from django.test import RequestFactory
+
+        from clients.admin import ClassSessionAdmin
+
+        self.client_record.email = 'marco@example.com'
+        self.client_record.save(update_fields=['email'])
+        self._enroll(sms_client_mock)
+        mail.outbox.clear()
+        new_date = (timezone.localdate() + timedelta(days=12)).isoformat()
+        response = self.http.patch(
+            f'/api/staff/classes/sessions/{self.session.pk}/',
+            data=json.dumps({'session_date': new_date, 'location': '169 11th St'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn('Emailed 1 client', response.json()['message'])
+        self.assertIn('Texted 1 client', response.json()['message'])
+        client_mail = [item for item in mail.outbox if 'marco@example.com' in item.to]
+        self.assertEqual(len(client_mail), 1)
+        self.assertIn('has changed', client_mail[0].body)
+        self.assertIn('169 11th St', client_mail[0].body)
+        log = ClientEmailMessage.objects.get(client=self.client_record, purpose='class_update')
+        self.assertEqual(log.status, ClientEmailMessage.STATUS_SENT)
+        self.assertEqual(log.to_email, 'marco@example.com')
+
+        comms = self.http.get(f'/api/staff/clients/{self.client_record.pk}/communications/')
+        self.assertEqual(comms.status_code, 200)
+        channels = {row['channel'] for row in comms.json()['results']}
+        self.assertIn('text', channels)
+        self.assertIn('email', channels)
+        email_row = next(row for row in comms.json()['results'] if row['channel'] == 'email')
+        self.assertEqual(email_row['address'], 'marco@example.com')
+        self.assertIn('has changed', email_row['body'])
+
+        roster = self.http.get(f'/api/staff/classes/templates/{self.template.pk}/sessions/')
+        self.assertEqual(roster.status_code, 200)
+        listed = roster.json()['results'][0]['roster']
+        self.assertEqual(listed[0]['email'], 'marco@example.com')
+
+        self.session.refresh_from_db()
+        self.session.location = 'Front room'
+        request = RequestFactory().post('/admin/clients/classsession/')
+        request.user = self.staff
+        request.session = {}
+        request._messages = FallbackStorage(request)
+        ClassSessionAdmin(ClassSession, AdminSite()).save_model(request, self.session, form=None, change=True)
+        self.assertEqual(
+            ClientEmailMessage.objects.filter(client=self.client_record, purpose='class_update').count(),
+            2,
+        )
 
     @patch('clients.notifications._sms_client')
     def test_cancelling_a_class_texts_people_on_the_roster(self, sms_client_mock):
@@ -2532,7 +2590,7 @@ class ClassRosterControlTests(TestCase):
         self.assertIn('cancelled', update.body)
 
     @patch('clients.notifications._sms_client')
-    def test_yes_reply_confirms_the_next_upcoming_class(self, sms_client_mock):
+    def test_yes_reply_is_saved_and_does_not_change_the_class(self, sms_client_mock):
         enrollment = self._enroll(sms_client_mock)
         self.assertIsNone(enrollment.confirmed_at)
 
@@ -2552,20 +2610,22 @@ class ClassRosterControlTests(TestCase):
             content_type='application/json',
         )
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()['results'][0]['confirmed'])
+        self.assertFalse(response.json()['results'][0]['confirmed'])
 
         enrollment.refresh_from_db()
-        self.assertIsNotNone(enrollment.confirmed_at)
+        self.assertIsNone(enrollment.confirmed_at)
         inbound_log = ClientTextMessage.objects.get(
             direction=ClientTextMessage.DIRECTION_INBOUND,
             provider_message_id='acs-msg-1',
         )
         self.assertEqual(inbound_log.body, 'YES')
-        ack = ClientTextMessage.objects.filter(
-            purpose=ClientTextMessage.PURPOSE_CLASS_CONFIRMATION,
-            direction=ClientTextMessage.DIRECTION_OUTBOUND,
-        ).exclude(dedupe_key=f'class-confirmation:{enrollment.pk}').get()
-        self.assertIn('you are confirmed', ack.body)
+        self.assertFalse(
+            ClientTextMessage.objects.filter(
+                purpose=ClientTextMessage.PURPOSE_CLASS_CONFIRMATION,
+                direction=ClientTextMessage.DIRECTION_OUTBOUND,
+                dedupe_key=f'class-yes-ack:{enrollment.pk}',
+            ).exists()
+        )
 
     def test_event_grid_subscription_validation(self):
         inbound = DjangoTestClient()

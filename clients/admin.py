@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.conf import settings
 from django.http import HttpResponse
 from django.template.loader import render_to_string
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from datetime import datetime, time, timedelta
 import csv
 import io
@@ -29,6 +29,7 @@ from .models_extensions import (
     close_expired_open_punches,
     worker_max_shift_hours,
     ClientTextMessage,
+    ClientEmailMessage,
     ApplicantStaleAlert,
     StaffFeedback,
     StaffTicket,
@@ -1111,7 +1112,7 @@ class ClientAdmin(admin.ModelAdmin):
         if not getattr(settings, 'SMS_FOLLOWUP_ENABLED', False):
             self.message_user(
                 request,
-                'Document reminder texts are turned off. Class sign-up confirmations are the '
+                'Document reminder texts are turned off. Class signup texts are the '
                 'only text this app sends right now. Set SMS_FOLLOWUP_ENABLED=true once the '
                 'office approves reminder texts.',
                 level=messages.WARNING,
@@ -1169,16 +1170,34 @@ class ClientAdmin(admin.ModelAdmin):
             if getattr(settings, 'SMS_FORCE_EMAIL_BACKUP', True):
                 email = (client.email or '').strip()
                 if email:
+                    from .notifications import record_client_email
+
+                    subject = 'Mission Hiring Hall: Missing documents reminder'
+                    message = body[:480]
                     try:
                         send_mail(
-                            subject='Mission Hiring Hall: Missing documents reminder',
-                            message=body[:480],
+                            subject=subject,
+                            message=message,
                             from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@missionhiringhall.org'),
                             recipient_list=[email],
                             fail_silently=False,
                         )
+                        record_client_email(
+                            client,
+                            subject=subject,
+                            body=message,
+                            to_email=email,
+                        )
                         email_backup_sent += 1
                     except Exception as exc:
+                        record_client_email(
+                            client,
+                            subject=subject,
+                            body=message,
+                            to_email=email,
+                            status='failed',
+                            error_message=str(exc),
+                        )
                         email_backup_failed += 1
                         reason = f'Email backup failed: {exc}'
                         reason_counts[reason] = reason_counts.get(reason, 0) + 1
@@ -2237,6 +2256,17 @@ class ApplicantStaleAlertAdmin(admin.ModelAdmin):
     readonly_fields = ['client', 'applied_for', 'days_stale', 'channel', 'notified_at']
 
 
+@admin.register(ClientEmailMessage)
+class ClientEmailMessageAdmin(admin.ModelAdmin):
+    list_display = ['client', 'purpose', 'to_email', 'subject', 'status', 'sent_at', 'created_at']
+    list_filter = ['purpose', 'status', 'created_at']
+    search_fields = ['client__first_name', 'client__last_name', 'to_email', 'subject', 'body']
+    readonly_fields = [
+        'client', 'purpose', 'subject', 'body', 'to_email', 'status',
+        'error_message', 'dedupe_key', 'sent_at', 'created_at',
+    ]
+
+
 @admin.register(ClientTextMessage)
 class ClientTextMessageAdmin(admin.ModelAdmin):
     """Admin log for Azure SMS outreach and replies."""
@@ -2583,6 +2613,27 @@ class ClassTemplateAdmin(admin.ModelAdmin):
         return obj.sessions.filter(status='scheduled', session_date__gte=timezone.localdate()).count()
     upcoming_sessions_count.short_description = 'Upcoming sessions'
 
+    def save_model(self, request, obj, form, change):
+        previous = None
+        if change and obj.pk:
+            old = ClassTemplate.objects.get(pk=obj.pk)
+            previous = {
+                'name': old.name,
+                'start_time': old.start_time,
+                'end_time': old.end_time,
+                'location': (old.location or '').strip(),
+                'facilitator': (old.facilitator or '').strip(),
+            }
+        super().save_model(request, obj, form, change)
+        if not previous:
+            return
+        from .notifications import announce_template_change
+        from .staff_utils import staff_display_name
+
+        note = announce_template_change(obj, previous, updated_by=staff_display_name(request.user))
+        if note:
+            self.message_user(request, note, messages.SUCCESS)
+
     @admin.action(description='Generate upcoming sessions (next 60 days)')
     def generate_sessions_action(self, request, queryset):
         total_created = 0
@@ -2615,6 +2666,7 @@ class ClassSessionAdmin(admin.ModelAdmin):
         'location',
         'status',
         'roster_display',
+        'roster_people',
     ]
     list_filter = ['status', 'template__program', 'template__category', 'session_date']
     search_fields = ['template__name', 'location', 'facilitator']
@@ -2633,10 +2685,14 @@ class ClassSessionAdmin(admin.ModelAdmin):
     ]
 
     def get_queryset(self, request):
+        roster = ClassEnrollment.objects.filter(
+            status__in=['registered', 'attended'],
+        ).select_related('client').order_by('client__last_name', 'client__first_name')
         return (
             super()
             .get_queryset(request)
             .select_related('template')
+            .prefetch_related(Prefetch('enrollments', queryset=roster, to_attr='active_roster'))
             .annotate(
                 _enrolled_count=Count(
                     'enrollments', filter=Q(enrollments__status__in=['registered', 'attended'])
@@ -2644,10 +2700,61 @@ class ClassSessionAdmin(admin.ModelAdmin):
             )
         )
 
+    def save_model(self, request, obj, form, change):
+        previous_status = obj.status
+        previous_details = (
+            obj.session_date,
+            obj.start_time,
+            obj.end_time,
+            (obj.location or '').strip(),
+        )
+        if change and obj.pk:
+            old = ClassSession.objects.get(pk=obj.pk)
+            previous_status = old.status
+            previous_details = (
+                old.session_date,
+                old.start_time,
+                old.end_time,
+                (old.location or '').strip(),
+            )
+        super().save_model(request, obj, form, change)
+        if not change:
+            return
+        from .notifications import notify_session_saved
+        from .staff_utils import staff_display_name
+
+        note = notify_session_saved(
+            obj,
+            previous_status=previous_status,
+            previous_details=previous_details,
+            updated_by=staff_display_name(request.user),
+        )
+        if note:
+            self.message_user(request, note, messages.SUCCESS)
+
     def roster_display(self, obj):
         enrolled = getattr(obj, '_enrolled_count', obj.enrolled_count)
         return f'{enrolled} / {obj.capacity}'
     roster_display.short_description = 'Enrolled'
+
+    def roster_people(self, obj):
+        rows = getattr(obj, 'active_roster', None) or []
+        if not rows:
+            return '—'
+        shown = list(rows[:8])
+        extra = len(rows) - len(shown)
+        html = format_html_join(
+            format_html('<br>'),
+            '{} · {}',
+            (
+                (enrollment.client.full_name, enrollment.client.email or 'no email')
+                for enrollment in shown
+            ),
+        )
+        if extra:
+            return format_html('{}<br>+{} more', html, extra)
+        return html
+    roster_people.short_description = 'Roster emails'
 
     @admin.action(description='Mark selected sessions completed')
     def mark_completed_action(self, request, queryset):
@@ -2656,8 +2763,30 @@ class ClassSessionAdmin(admin.ModelAdmin):
 
     @admin.action(description='Mark selected sessions cancelled')
     def mark_cancelled_action(self, request, queryset):
-        updated = queryset.update(status='cancelled')
-        self.message_user(request, f'{updated} session(s) marked cancelled.')
+        from .notifications import notify_session_saved
+        from .staff_utils import staff_display_name
+
+        updated = 0
+        for session in queryset.select_related('template'):
+            if session.status == 'cancelled':
+                continue
+            previous_status = session.status
+            previous_details = (
+                session.session_date,
+                session.start_time,
+                session.end_time,
+                (session.location or '').strip(),
+            )
+            session.status = 'cancelled'
+            session.save(update_fields=['status', 'updated_at'])
+            notify_session_saved(
+                session,
+                previous_status=previous_status,
+                previous_details=previous_details,
+                updated_by=staff_display_name(request.user),
+            )
+            updated += 1
+        self.message_user(request, f'{updated} session(s) marked cancelled. People on those rosters were texted and emailed.')
 
     @admin.action(description='Print sign-in sheet')
     def print_signin_sheet_action(self, request, queryset):

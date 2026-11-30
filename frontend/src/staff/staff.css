@@ -966,6 +966,12 @@ select.staff-input:disabled {
   background: #fafaf9;
   color: #a8a29e;
 }
+.staff-cal-cell.is-picked {
+  box-shadow: inset 0 0 0 2px var(--staff-ink, #1c1917);
+}
+.staff-cal-cell:not(.is-outside) {
+  cursor: pointer;
+}
 .staff-cal-cell.is-today .staff-cal-num {
   background: var(--staff-ink, #1c1917);
   color: #fff;
@@ -1063,6 +1069,82 @@ select.staff-input:disabled {
   .staff-cal-event-meta {
     display: none;
   }
+}
+.staff-cal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(28, 25, 23, 0.28);
+}
+.staff-cal-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 71;
+  width: min(24rem, 100%);
+  overflow-y: auto;
+  background: #fff;
+  box-shadow: -12px 0 32px rgba(28, 25, 23, 0.16);
+  padding: 1rem 1rem calc(6.5rem + env(safe-area-inset-bottom));
+}
+.staff-cal-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.staff-cal-drawer-head h4 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.staff-cal-drawer-kicker {
+  margin: 0 0 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--staff-muted);
+}
+.staff-cal-drawer-roster {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--staff-border);
+}
+.staff-cal-drawer-edit {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--staff-border);
+}
+.staff-session-people {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--staff-muted);
+}
+.staff-comm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.staff-comm-item {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--staff-border);
+}
+.staff-comm-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.staff-comm-meta {
+  margin: 0 0 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--staff-muted);
 }
 .staff-upcoming-programs {
   display: grid;

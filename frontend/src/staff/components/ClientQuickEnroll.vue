@@ -19,12 +19,6 @@
         >
           <div>
             <span class="font-medium">{{ ec.template_name }}</span>
-            <span
-              class="staff-roster-badge ml-1.5"
-              :class="ec.confirmed ? 'is-yes' : 'is-wait'"
-            >
-              {{ ec.confirmed ? 'Confirmed' : 'Waiting for YES' }}
-            </span>
             <div class="text-xs text-stone-500">
               {{ formatSessionDate(ec.session_date) }} · {{ formatTimeRange(ec.start_time, ec.end_time) }}
               <span v-if="ec.location"> · {{ ec.location }}</span>
@@ -103,7 +97,7 @@
       </div>
 
       <div v-if="selectedSessionId" class="rounded-xl border border-stone-200 bg-stone-50 p-3">
-        <p class="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">Confirmation text</p>
+        <p class="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">Text they will get</p>
         <p v-if="textPreviewLoading" class="text-xs text-stone-400">Loading message…</p>
         <template v-else-if="textPreview">
           <p class="text-sm text-stone-700 whitespace-pre-line">{{ textPreview.body }}</p>

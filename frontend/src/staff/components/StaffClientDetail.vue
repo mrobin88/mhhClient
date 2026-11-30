@@ -55,6 +55,9 @@
       </header>
 
       <nav class="staff-client-jump" aria-label="On this page">
+        <button type="button" :class="{ 'is-active': hopActive === 'messages' }" @click="jumpTo('client-communications')">
+          Texts &amp; emails
+        </button>
         <button type="button" :class="{ 'is-active': hopActive === 'classes' }" @click="jumpTo('client-classes')">
           Classes
         </button>
@@ -86,11 +89,32 @@
         </RouterLink>
       </nav>
 
+      <div id="client-communications" class="staff-card p-4">
+        <div class="staff-panel-header">
+          <span class="material-symbols-outlined" aria-hidden="true">forum</span>
+          <h3>Texts and emails</h3>
+          <StaffTip text="Every text and email the system sends this person, plus texts they send back. Newest first." />
+        </div>
+        <p v-if="communications.length === 0" class="text-sm text-stone-500">No texts or emails yet.</p>
+        <ul v-else class="staff-comm-list">
+          <li v-for="item in communications" :key="item.id" class="staff-comm-item">
+            <p class="staff-comm-meta">
+              {{ formatDateTime(item.at) }}
+              · {{ item.channel === 'email' ? 'Email' : item.direction === 'inbound' ? 'Text in' : 'Text' }}
+              · {{ item.status }}
+              <template v-if="item.address"> · {{ item.address }}</template>
+            </p>
+            <p v-if="item.subject" class="text-sm font-semibold">{{ item.subject }}</p>
+            <p class="text-sm whitespace-pre-wrap">{{ item.body }}</p>
+          </li>
+        </ul>
+      </div>
+
       <div id="client-classes" class="staff-card p-4">
         <div class="staff-panel-header">
           <span class="material-symbols-outlined" aria-hidden="true">event</span>
           <h3>Classes</h3>
-          <StaffTip text="Add them to Orientation, JRT, or another class. They get a text asking them to reply YES." />
+          <StaffTip text="Add them to Orientation, JRT, or another class. They get a text with the date. They do not need to text back." />
         </div>
         <ClientQuickEnroll :client-id="client.id" allow-remove />
       </div>
@@ -513,6 +537,18 @@ interface CaseNote {
   staff_member: string
 }
 
+interface Communication {
+  id: string
+  channel: 'text' | 'email'
+  direction: string
+  purpose: string
+  status: string
+  address: string
+  subject: string
+  body: string
+  at: string
+}
+
 const emptyForm = () => ({
   first_name: '',
   last_name: '',
@@ -536,6 +572,7 @@ const client = ref<ClientDetail | null>(null)
 const form = reactive(emptyForm())
 const savedSnapshot = ref('')
 const notes = ref<CaseNote[]>([])
+const communications = ref<Communication[]>([])
 const loading = ref(true)
 const error = ref('')
 const noteContent = ref('')
@@ -581,6 +618,7 @@ const phoneHref = computed(() => {
 const hopActive = computed(() => {
   const focus = String(route.query.focus || '')
   if (focus === 'notes') return 'notes' as const
+  if (focus === 'messages') return 'messages' as const
   if (focus === 'classes') return 'classes' as const
   if (focus === 'documents') return 'documents' as const
   return 'profile' as const
@@ -618,6 +656,7 @@ function jumpTo(id: string) {
 
 function focusQuery(id: string) {
   if (id === 'client-notes') return { focus: 'notes' }
+  if (id === 'client-communications') return { focus: 'messages' }
   if (id === 'client-classes') return { focus: 'classes' }
   if (id === 'client-documents') return { focus: 'documents' }
   if (id === 'client-pitstop') return { focus: 'pitstop' }
@@ -634,6 +673,7 @@ function scrollToFocus() {
   const focus = String(route.query.focus || '')
   const ids: Record<string, string> = {
     notes: 'client-notes',
+    messages: 'client-communications',
     classes: 'client-classes',
     documents: 'client-documents',
     pitstop: 'client-pitstop',
@@ -754,9 +794,10 @@ async function load() {
   error.value = ''
   try {
     const id = clientId()
-    const [clientResp, notesResp] = await Promise.all([
+    const [clientResp, notesResp, commResp] = await Promise.all([
       staffFetch(`/api/staff/clients/${id}/`),
       staffFetch(`/api/staff/clients/${id}/notes/`),
+      staffFetch(`/api/staff/clients/${id}/communications/`),
     ])
     if (!clientResp.ok) {
       error.value = 'Client not found.'
@@ -766,6 +807,8 @@ async function load() {
     client.value = body
     syncForm(body)
     notes.value = notesResp.ok ? await notesResp.json() : []
+    const commBody = commResp.ok ? await commResp.json() : { results: [] }
+    communications.value = commBody.results || []
     scrollToFocus()
   } catch (e) {
     error.value = networkErrorMessage(e)
