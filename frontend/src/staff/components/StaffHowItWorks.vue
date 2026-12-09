@@ -217,6 +217,11 @@ const screens = [
     links: [{ to: '/messages', label: 'Open Messages' }],
   },
   {
+    name: 'Text everyone',
+    body: 'Write one text for everyone who has a phone and SMS checked. It does not go out until an administrator approves it. Case managers can submit it and see the roster, but only an admin can approve and send, or decide not to send it. The campaign page lists who was included, whether the text went out, and any reply that comes back to the hall number. Replies only show up when a text actually arrives. Until then, write what you heard in the note column. Uncheck SMS on a row, on the client page, or in Django admin to leave someone out of the next one. New clients start checked.',
+    links: [{ to: '/text-campaigns', label: 'Open Text everyone' }],
+  },
+  {
     name: 'Classes',
     body: 'Click an empty day to add a class in the side panel. Click a class to change that date, see who is signed up, and print the sign-in sheet. Changing a date, time, or place texts and emails the people signed up. The message tells them the new details and does not ask them to reply. Those texts and emails also show on the client profile. Email staff to check classes asks every staff member to correct anything that is wrong. Classes are grouped by program (City Build, Pit Stop, CAPSA, Guard Card, General). Guard Card signup offers orientation and required training. Removing someone texts that we are working on a new date. Cancel keeps the date; delete removes it.',
     links: [{ to: '/classes', label: 'Open Classes' }],

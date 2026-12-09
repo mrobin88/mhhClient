@@ -556,3 +556,167 @@ def staff_messages(request):
 
     threads.sort(key=lambda t: t['last_at'], reverse=True)
     return Response({'threads': threads})
+
+
+def _staff_or_403(request):
+    if not request.user.is_staff:
+        return Response({'error': 'Staff access required.'}, status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
+@api_view(['GET', 'POST'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_text_campaigns(request):
+    """List text-everyone drafts, or submit one for an admin to approve."""
+    denied = _staff_or_403(request)
+    if denied:
+        return denied
+
+    from .text_campaigns import (
+        CampaignError,
+        audience_summary,
+        campaign_queryset,
+        get_campaign,
+        serialize_campaign,
+        serialize_campaign_detail,
+        submit_campaign,
+    )
+
+    if request.method == 'GET':
+        campaigns = campaign_queryset()[:50]
+        return Response({
+            'audience': audience_summary(),
+            'campaigns': [serialize_campaign(campaign) for campaign in campaigns],
+        })
+
+    try:
+        campaign = submit_campaign(
+            request.data.get('title') if isinstance(request.data, dict) else None,
+            request.data.get('body') if isinstance(request.data, dict) else None,
+            request.user,
+        )
+    except CampaignError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    campaign = get_campaign(campaign.pk)
+    return Response(serialize_campaign_detail(campaign), status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_text_campaign_detail(request, pk):
+    denied = _staff_or_403(request)
+    if denied:
+        return denied
+
+    from .text_campaigns import get_campaign, serialize_campaign_detail
+
+    campaign = get_campaign(pk)
+    if not campaign:
+        return Response({'error': 'Text not found.'}, status=status.HTTP_404_NOT_FOUND)
+    return Response(serialize_campaign_detail(campaign))
+
+
+@api_view(['POST'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_text_campaign_send(request, pk):
+    """An admin approves the text, which is what sends it."""
+    denied = _staff_or_403(request)
+    if denied:
+        return denied
+
+    from .text_campaigns import (
+        CampaignError,
+        CampaignForbidden,
+        approve_campaign,
+        get_campaign,
+        serialize_campaign_detail,
+    )
+
+    campaign = get_campaign(pk)
+    if not campaign:
+        return Response({'error': 'Text not found.'}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        approve_campaign(campaign, request.user)
+    except CampaignForbidden as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+    except CampaignError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    campaign = get_campaign(pk)
+    return Response(serialize_campaign_detail(campaign))
+
+
+@api_view(['POST'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_text_campaign_decline(request, pk):
+    """An admin decides this text should not go out."""
+    denied = _staff_or_403(request)
+    if denied:
+        return denied
+
+    from .text_campaigns import (
+        CampaignError,
+        CampaignForbidden,
+        decline_campaign,
+        get_campaign,
+        serialize_campaign_detail,
+    )
+
+    campaign = get_campaign(pk)
+    if not campaign:
+        return Response({'error': 'Text not found.'}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        decline_campaign(campaign, request.user)
+    except CampaignForbidden as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+    except CampaignError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    campaign = get_campaign(pk)
+    return Response(serialize_campaign_detail(campaign))
+
+
+@api_view(['PATCH'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_text_campaign_recipient(request, pk, recipient_pk):
+    """Save a roster note, or check/uncheck SMS for future texts."""
+    denied = _staff_or_403(request)
+    if denied:
+        return denied
+
+    from .models_extensions import TextCampaignRecipient
+    from .text_campaigns import serialize_recipient, update_recipient
+
+    if not isinstance(request.data, dict):
+        return Response({'error': 'Nothing to update.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    recipient = (
+        TextCampaignRecipient.objects.select_related('client')
+        .filter(campaign_id=pk, pk=recipient_pk)
+        .first()
+    )
+    if not recipient:
+        return Response({'error': 'Person not found on this text.'}, status=status.HTTP_404_NOT_FOUND)
+
+    changes = {}
+    if 'note' in request.data:
+        note = request.data.get('note')
+        if not isinstance(note, str):
+            return Response({'error': 'Write the note as text.'}, status=status.HTTP_400_BAD_REQUEST)
+        changes['note'] = note
+    if 'sms' in request.data:
+        sms = request.data.get('sms')
+        if not isinstance(sms, bool):
+            return Response({'error': 'SMS has to be on or off.'}, status=status.HTTP_400_BAD_REQUEST)
+        changes['sms'] = sms
+    if not changes:
+        return Response({'error': 'Nothing to update.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    update_recipient(recipient, **changes)
+    recipient.refresh_from_db()
+    recipient.client.refresh_from_db()
+    return Response(serialize_recipient(recipient))

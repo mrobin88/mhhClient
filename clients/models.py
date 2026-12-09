@@ -163,6 +163,15 @@ class Client(models.Model):
     ssn_last4 = models.CharField(max_length=4, blank=True, default='', db_index=True)
     ssn_key_id = models.CharField(max_length=32, blank=True, default='')
     phone = models.CharField(max_length=20)
+    sms = models.BooleanField(
+        default=True,
+        db_index=True,
+        verbose_name='SMS',
+        help_text=(
+            'Checked people are included when staff sends a text to everyone. '
+            'Uncheck to leave this person out of future texts.'
+        ),
+    )
     email = models.EmailField(blank=True, null=True)
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES)
 

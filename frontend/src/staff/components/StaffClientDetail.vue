@@ -21,6 +21,16 @@
               <span v-if="form.email" class="text-stone-500"> · </span>
               <a v-if="form.email" :href="`mailto:${form.email}`" class="staff-activity-link">{{ form.email }}</a>
             </p>
+            <label class="mt-2 inline-flex items-center gap-2 text-sm text-stone-700">
+              <input
+                type="checkbox"
+                class="h-4 w-4"
+                :checked="client.sms !== false"
+                :disabled="smsBusy"
+                @change="setSms"
+              />
+              Include in text campaigns
+            </label>
           </div>
           <span class="staff-client-row-status shrink-0">{{ form.status }}</span>
         </div>
@@ -509,6 +519,7 @@ interface ClientDetail {
   middle_name?: string | null
   last_name: string
   phone: string
+  sms?: boolean
   email?: string | null
   status: string
   training_interest: string
@@ -578,6 +589,7 @@ const error = ref('')
 const noteContent = ref('')
 const noteBusy = ref(false)
 const saveBusy = ref(false)
+const smsBusy = ref(false)
 const promoteBusy = ref(false)
 const editingDetails = ref(false)
 
@@ -706,6 +718,34 @@ function syncForm(c: ClientDetail) {
   form.program_start_date = c.program_start_date || ''
   form.program_completed_date = c.program_completed_date || ''
   savedSnapshot.value = JSON.stringify(form)
+}
+
+async function setSms(event: Event) {
+  const input = event.target as HTMLInputElement
+  const current = client.value
+  if (!current) return
+  const sms = input.checked
+  smsBusy.value = true
+  try {
+    const resp = await staffFetch(`/api/staff/clients/${clientId()}/`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sms }),
+    })
+    const body = await resp.json().catch(() => null)
+    if (!resp.ok) {
+      input.checked = current.sms !== false
+      toast.error(friendlyError(body, 'Could not update text campaigns.'))
+      return
+    }
+    client.value = body
+    toast.success(sms ? 'Included in text campaigns.' : 'Removed from future text campaigns.')
+  } catch (e) {
+    input.checked = current.sms !== false
+    toast.error(networkErrorMessage(e))
+  } finally {
+    smsBusy.value = false
+  }
 }
 
 async function saveClient() {

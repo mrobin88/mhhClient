@@ -49,6 +49,11 @@ from .staff_views import (
     staff_password_reset_confirm,
     staff_messages,
     staff_messages_unread_count,
+    staff_text_campaigns,
+    staff_text_campaign_detail,
+    staff_text_campaign_send,
+    staff_text_campaign_decline,
+    staff_text_campaign_recipient,
 )
 from .dashboard_views import (
     dashboard_recent_clients,
@@ -191,6 +196,27 @@ urlpatterns = [
     ),
     path('staff/messages/', staff_messages, name='staff-messages'),
     path('staff/messages/unread-count/', staff_messages_unread_count, name='staff-messages-unread-count'),
+    path('staff/text-campaigns/', staff_text_campaigns, name='staff-text-campaigns'),
+    path(
+        'staff/text-campaigns/<int:pk>/',
+        staff_text_campaign_detail,
+        name='staff-text-campaign-detail',
+    ),
+    path(
+        'staff/text-campaigns/<int:pk>/send/',
+        staff_text_campaign_send,
+        name='staff-text-campaign-send',
+    ),
+    path(
+        'staff/text-campaigns/<int:pk>/decline/',
+        staff_text_campaign_decline,
+        name='staff-text-campaign-decline',
+    ),
+    path(
+        'staff/text-campaigns/<int:pk>/recipients/<int:recipient_pk>/',
+        staff_text_campaign_recipient,
+        name='staff-text-campaign-recipient',
+    ),
 
     # Staff Dashboard
     path('staff/dashboard/recent-clients/', dashboard_recent_clients, name='dashboard-recent-clients'),

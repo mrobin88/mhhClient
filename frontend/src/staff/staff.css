@@ -2010,6 +2010,122 @@ select.staff-input:disabled {
   font-size: 0.78rem;
 }
 
+.staff-roster-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  font-size: 0.75rem;
+  color: var(--staff-ink, #1c1917);
+}
+.staff-roster-stats strong {
+  font-variant-numeric: tabular-nums;
+}
+.staff-roster-search {
+  width: min(100%, 16rem);
+  min-height: 2rem;
+  font-size: 0.8rem;
+}
+.staff-roster-filter {
+  border: 1px solid #e7e5e4;
+  background: #fff;
+  color: #57534e;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  cursor: pointer;
+}
+.staff-roster-filter.is-on {
+  background: var(--staff-accent, #1c1917);
+  border-color: var(--staff-accent, #1c1917);
+  color: #fff;
+}
+.staff-roster-wrap {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid #e7e5e4;
+  border-radius: 0.6rem;
+  background: #fff;
+}
+.staff-roster {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.staff-roster th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fafaf9;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #78716c;
+  padding: 6px 8px;
+  border-bottom: 1px solid #e7e5e4;
+  white-space: nowrap;
+}
+.staff-roster td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #f5f5f4;
+  vertical-align: middle;
+  white-space: nowrap;
+  color: #292524;
+}
+.staff-roster tr:hover td {
+  background: #fafaf9;
+}
+.staff-roster .is-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  font-weight: 600;
+  max-width: 11rem;
+}
+.staff-roster th.is-name {
+  z-index: 3;
+  background: #fafaf9;
+}
+.staff-roster tr:hover .is-name {
+  background: #fafaf9;
+}
+.staff-roster .is-clip {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.staff-roster .is-reply {
+  white-space: normal;
+  max-width: 16rem;
+  min-width: 8rem;
+}
+.staff-roster .is-check {
+  text-align: center;
+}
+.staff-roster-note {
+  width: 11rem;
+  font-size: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: inherit;
+}
+.staff-roster-note:hover,
+.staff-roster-note:focus {
+  border-color: #d6d3d1;
+  background: #fff;
+  outline: none;
+}
+.staff-roster-ok { color: #15803d; font-weight: 700; }
+.staff-roster-bad { color: #b91c1c; font-weight: 700; }
+.staff-roster-wait { color: #a16207; font-weight: 700; }
+
 @media print {
   .staff-app header,
   .staff-nav,

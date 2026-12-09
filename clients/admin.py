@@ -30,6 +30,8 @@ from .models_extensions import (
     worker_max_shift_hours,
     ClientTextMessage,
     ClientEmailMessage,
+    TextCampaign,
+    TextCampaignRecipient,
     ApplicantStaleAlert,
     StaffFeedback,
     StaffTicket,
@@ -316,8 +318,9 @@ class ProgramListFilter(admin.SimpleListFilter):
 
 @admin.register(Client)
 class ClientAdmin(admin.ModelAdmin):
-    list_display = ['full_name', 'phone', 'email', 'program_display', 'status', 'program_completed_date', 'has_resume', 'case_notes_count', 'created_at']
-    list_filter = ['status', ProgramListFilter, 'pit_stop_stage', 'citybuild_stage', 'sf_resident', 'employment_status', 'created_at', 'program_completed_date']
+    list_display = ['full_name', 'phone', 'sms', 'email', 'program_display', 'status', 'program_completed_date', 'has_resume', 'case_notes_count', 'created_at']
+    list_editable = ['sms']
+    list_filter = ['sms', 'status', ProgramListFilter, 'pit_stop_stage', 'citybuild_stage', 'sf_resident', 'employment_status', 'created_at', 'program_completed_date']
     search_fields = ['first_name', 'last_name', 'phone', 'email']
     readonly_fields = [
         'created_at',
@@ -529,8 +532,8 @@ class ClientAdmin(admin.ModelAdmin):
             'description': 'Checklist only on this page — open Documents hub to upload or download (files load on demand).',
         }),
         ('Status & Tracking', {
-            'fields': ('status', 'pit_stop_stage', 'citybuild_stage', 'staff_name'),
-            'description': 'Case manager is set automatically from your login when you create this client.',
+            'fields': ('status', 'sms', 'pit_stop_stage', 'citybuild_stage', 'staff_name'),
+            'description': 'SMS starts checked. Uncheck it to leave this person out of text-everyone sends. Case manager is set automatically from your login when you create this client.',
         }),
         ('Program Completion', {
             'fields': ('program_completed_date',)
@@ -2310,6 +2313,35 @@ class ClientTextMessageAdmin(admin.ModelAdmin):
         'updated_at',
     ]
     date_hierarchy = 'created_at'
+
+
+class TextCampaignRecipientInline(admin.TabularInline):
+    model = TextCampaignRecipient
+    extra = 0
+    can_delete = False
+    show_change_link = False
+    fields = ['client', 'phone', 'status', 'sent_at', 'reply_body', 'replied_at', 'note']
+    readonly_fields = ['client', 'phone', 'status', 'sent_at', 'reply_body', 'replied_at']
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(TextCampaign)
+class TextCampaignAdmin(admin.ModelAdmin):
+    list_display = ['title', 'status', 'created_by_name', 'created_at', 'finished_at']
+    list_filter = ['status', 'created_at']
+    search_fields = ['title', 'body', 'created_by_name']
+    readonly_fields = [
+        'title', 'body', 'status', 'created_by', 'created_by_name',
+        'approved_by', 'approved_by_name', 'approved_at',
+        'declined_by_name', 'declined_at',
+        'created_at', 'finished_at',
+    ]
+    inlines = [TextCampaignRecipientInline]
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(WorkerTimePunch)

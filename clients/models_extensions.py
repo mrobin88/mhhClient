@@ -306,6 +306,7 @@ class ClientTextMessage(models.Model):
     PURPOSE_CLASS_UPDATE = 'class_update'
     PURPOSE_ASSIGNMENT = 'assignment'
     PURPOSE_PITSTOP_APPLICATION = 'pitstop_application'
+    PURPOSE_CAMPAIGN = 'campaign'
     PURPOSE_GENERAL = 'general'
 
     DIRECTION_CHOICES = [
@@ -324,6 +325,7 @@ class ClientTextMessage(models.Model):
         (PURPOSE_CLASS_UPDATE, 'Class update'),
         (PURPOSE_ASSIGNMENT, 'Assignment'),
         (PURPOSE_PITSTOP_APPLICATION, 'Pit Stop application'),
+        (PURPOSE_CAMPAIGN, 'Text everyone'),
         (PURPOSE_GENERAL, 'General'),
     ]
 
@@ -399,6 +401,116 @@ class ClientEmailMessage(models.Model):
 
     def __str__(self):
         return f"{self.client.full_name} email {self.status}"
+
+
+class TextCampaign(models.Model):
+    """One text written by staff and sent to everyone with SMS checked."""
+
+    STATUS_NEEDS_APPROVAL = 'needs_approval'
+    STATUS_DECLINED = 'declined'
+    STATUS_SENDING = 'sending'
+    STATUS_SENT = 'sent'
+    STATUS_CHOICES = [
+        (STATUS_NEEDS_APPROVAL, 'Waiting for an admin'),
+        (STATUS_DECLINED, 'Not sent'),
+        (STATUS_SENDING, 'Sending'),
+        (STATUS_SENT, 'Sent'),
+    ]
+
+    title = models.CharField(max_length=120)
+    body = models.TextField()
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_NEEDS_APPROVAL,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='text_campaigns',
+    )
+    created_by_name = models.CharField(max_length=100, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='approved_text_campaigns',
+    )
+    approved_by_name = models.CharField(max_length=100, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    declined_by_name = models.CharField(max_length=100, blank=True)
+    declined_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Text campaign'
+        verbose_name_plural = 'Text campaigns'
+
+    def __str__(self):
+        return self.title
+
+
+class TextCampaignRecipient(models.Model):
+    """One person on a text-everyone roster, whether the text went out or not."""
+
+    STATUS_PENDING = 'pending'
+    STATUS_SENT = 'sent'
+    STATUS_FAILED = 'failed'
+    STATUS_SKIPPED = 'skipped'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Waiting to send'),
+        (STATUS_SENT, 'Sent'),
+        (STATUS_FAILED, 'Failed'),
+        (STATUS_SKIPPED, 'Same phone'),
+    ]
+
+    campaign = models.ForeignKey(
+        TextCampaign,
+        on_delete=models.CASCADE,
+        related_name='recipients',
+    )
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.CASCADE,
+        related_name='text_campaign_recipients',
+    )
+    phone = models.CharField(max_length=20, blank=True)
+    text_message = models.ForeignKey(
+        ClientTextMessage,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='campaign_recipients',
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    error_message = models.TextField(blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    reply_body = models.TextField(blank=True)
+    replied_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=280, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['client__last_name', 'client__first_name', 'id']
+        verbose_name = 'Text campaign recipient'
+        verbose_name_plural = 'Text campaign recipients'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['campaign', 'client'],
+                name='uniq_text_campaign_client',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['campaign', 'status'], name='clients_txt_camp_status_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.campaign_id} {self.client_id} {self.status}'
 
 
 class WorkerAccount(models.Model):

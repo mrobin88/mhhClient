@@ -206,6 +206,13 @@ const navGroups: { title: string; items: NavItem[] }[] = [
         badge: true,
       },
       {
+        label: 'Text everyone',
+        hint: 'Write a text. An admin has to approve it before it goes out',
+        icon: 'campaign',
+        to: '/text-campaigns',
+        match: ['TextCampaigns', 'TextCampaignDetail'],
+      },
+      {
         label: 'Pit Stop applications',
         hint: 'Applications waiting for a first review',
         icon: 'assignment_ind',
@@ -324,6 +331,7 @@ const currentSection = computed(() => {
   if (name === 'CreateSkill') return 'Training note'
   if (name === 'HowItWorks') return 'Guide'
   if (name === 'Messages') return 'Messages'
+  if (name === 'TextCampaigns' || name === 'TextCampaignDetail') return 'Text everyone'
   if (name === 'Classes') return 'Classes'
   if (name === 'Tickets') return 'Suggestions'
   return 'Staff'
@@ -361,6 +369,8 @@ const mainClass = computed(() => {
     'Tickets',
     'TicketDetail',
     'Messages',
+    'TextCampaigns',
+    'TextCampaignDetail',
     'HowItWorks',
     'PitStopApplications',
     'PitStopApplicationDetail',

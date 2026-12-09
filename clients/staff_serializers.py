@@ -90,6 +90,7 @@ class StaffClientDetailSerializer(serializers.ModelSerializer):
             'last_name',
             'dob',
             'phone',
+            'sms',
             'email',
             'gender',
             'address',

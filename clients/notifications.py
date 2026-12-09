@@ -553,6 +553,7 @@ def process_inbound_sms(
         return {'ok': True, 'matched': False}
 
     client = matches[0]
+    received_at = timezone.now()
     ClientTextMessage.objects.create(
         client=client,
         direction=ClientTextMessage.DIRECTION_INBOUND,
@@ -561,10 +562,16 @@ def process_inbound_sms(
         from_phone=from_phone,
         body=body,
         status=ClientTextMessage.STATUS_RECEIVED,
-        received_at=timezone.now(),
+        received_at=received_at,
         provider_message_id=provider_message_id,
         provider_response=payload,
     )
+    try:
+        from .text_campaigns import record_campaign_reply
+
+        record_campaign_reply(matches, body, received_at, from_phone)
+    except Exception:
+        logger.exception('Could not attach inbound SMS to a text campaign')
     return {'ok': True, 'matched': True, 'client_id': client.pk, 'confirmed': False}
 
 

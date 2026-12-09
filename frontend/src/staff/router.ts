@@ -7,6 +7,8 @@ import StaffClientList from './components/StaffClientList.vue'
 import StaffClientCreate from './components/StaffClientCreate.vue'
 import StaffClientDetail from './components/StaffClientDetail.vue'
 import StaffMessages from './components/StaffMessages.vue'
+import StaffTextCampaigns from './components/StaffTextCampaigns.vue'
+import StaffTextCampaignDetail from './components/StaffTextCampaignDetail.vue'
 import StaffCreateSkill from './components/StaffCreateSkill.vue'
 import StaffClasses from './components/StaffClasses.vue'
 import StaffTickets from './components/StaffTickets.vue'
@@ -33,6 +35,8 @@ export function createStaffRouter() {
       { path: '/clients/new', name: 'ClientCreate', component: StaffClientCreate },
       { path: '/clients/:id', name: 'ClientDetail', component: StaffClientDetail },
       { path: '/messages', name: 'Messages', component: StaffMessages },
+      { path: '/text-campaigns', name: 'TextCampaigns', component: StaffTextCampaigns },
+      { path: '/text-campaigns/:id', name: 'TextCampaignDetail', component: StaffTextCampaignDetail },
       { path: '/classes', name: 'Classes', component: StaffClasses },
       { path: '/pitstop-applications', name: 'PitStopApplications', component: StaffPitStopApplications },
       { path: '/pitstop-applications/:id', name: 'PitStopApplicationDetail', component: StaffPitStopApplicationDetail },
