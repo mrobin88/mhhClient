@@ -10,6 +10,7 @@ on:
     paths:
       - 'config/**'
       - 'clients/**'
+      - 'careerclimb/**'
       - 'users/**'
       - 'manage.py'
       - 'requirements.txt'

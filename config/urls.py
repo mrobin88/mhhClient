@@ -98,6 +98,7 @@ urlpatterns = [
     ),
     path('admin/', admin.site.urls),
     path('api/', include('clients.urls')),  # This delegates /api/ URLs to clients app
+    path('api/', include('careerclimb.urls')),  # Career Climb typing game
     path('health', health_check, name='health'),  # Health check endpoint for Azure
     path('', api_info, name='home'),  # Root URL shows API info
 ]
