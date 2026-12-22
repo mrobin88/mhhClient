@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Career Climb: sign in</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+#in{display:grid;gap:12px;max-width:420px;margin:24px auto}#in h2{font-size:38px}#in label{font-weight:700;margin-top:8px}
+#in input{font-size:24px;letter-spacing:.06em;padding:10px 14px;border-radius:11px;border:2px solid var(--line);background:var(--deep);color:var(--ink)}
+#in .btn{margin-top:12px;font-size:19px}#err{color:var(--coral);min-height:52px}#in .soft{color:var(--soft)}
+</style>
+</head>
+<body>
+<header class="top"><h1>Career Climb</h1></header>
+<main>
+  <form id="in">
+    <h2>Sign in</h2>
+    <p class="soft">Practice typing and job skills. Your progress is saved to your account.</p>
+    <label for="phone">Your phone number</label><input id="phone" type="tel" autocomplete="off" required autofocus>
+    <label for="pin">Your 6-number game PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" required>
+    <button class="btn main" id="go">Sign in</button>
+    <p id="err" role="alert"></p>
+    <p class="soft">No PIN, or forgot it? Ask Mission Hiring Hall staff for a new one.</p>
+  </form>
+</main>
+<script src="js/account.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  $('in').onsubmit = async e => {
+    e.preventDefault(); $('err').textContent = ''; $('go').disabled = true; $('go').textContent = 'Signing in';
+    const problem = await window.CC.signIn($('phone').value, $('pin').value);
+    if (!problem) return;
+    $('err').textContent = problem; $('go').disabled = false; $('go').textContent = 'Sign in'; $('pin').value = ''; $('pin').focus();
+  };
+}
+</script>
+</body>
+</html>

@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'django_filters',
     'users.apps.UsersConfig',
     'clients',
+    'careerclimb',
     'corsheaders',
     'storages',  # Django-storages for Azure Blob Storage
 ]

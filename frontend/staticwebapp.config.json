@@ -35,6 +35,11 @@
       "serve": "/staff/index.html"
     },
     {
+      "route": "/climb",
+      "redirect": "/climb/index.html",
+      "statusCode": 302
+    },
+    {
       "route": "/checkin",
       "redirect": "/checkin/",
       "statusCode": 302

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Career Climb</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Atkinson+Hyperlegible:wght@400;700&family=Atkinson+Hyperlegible+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Career Climb</h1>
+  <a class="btn main" id="homeBtn" href="#home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>Home</a><span class="gap"></span>
+  <a class="purse" href="#shop" id="purse"></a><button class="btn sm" id="helpBtn">Help</button><button class="btn sm" id="plainBtn"></button><button class="btn sm" id="sound"></button><button class="btn sm" id="whoBtn"></button>
+</header>
+<main>
+  <section id="v-who" class="page" hidden>
+    <h2>Who is climbing today?</h2>
+    <div id="peopleBox"><p class="lead">Pick your character.</p><div class="shelf" id="people"></div></div>
+    <h3>New here?</h3>
+    <form id="newForm"><label for="nick">Nickname</label><input id="nick" maxlength="16" autocomplete="off" aria-describedby="nickErr"><p>Other people can see it on the scoreboard, so do not use your full name.</p><p id="nickErr" role="alert"></p>
+      <label class="staffline"><input type="checkbox" id="nPlain"> Plain mode: no animals, bananas or moving pictures</label><div class="shelf" id="spPick"></div><button class="btn main">Start climbing</button></form>
+  </section>
+
+  <section id="v-home" hidden>
+    <div class="hero"><canvas id="hero" role="img" aria-label="Your character"></canvas><div><h2 id="hi"></h2><p id="hiSub"></p></div></div>
+    <div class="tiles8" id="tiles8"></div>
+    <p class="foot"><a href="#staff">Staff report</a></p>
+  </section>
+
+  <section id="v-map" hidden>
+    <h2 class="maph">Levels</h2>
+    <div id="chapters"></div>
+    <label class="staffline"><input type="checkbox" id="openAll"> Staff: open every level</label>
+  </section>
+
+  <section id="v-practice" class="page" hidden>
+    <h2>Practice</h2><p class="lead noplain">Earn a banana for every third word you type without a mistake. You get a bonus for 95% accuracy.</p>
+    <h3>Endless words</h3><p class="lead">New words keep coming until you press Finish.</p><div class="chips" id="topics"></div>
+    <div class="row" style="margin-top:16px"><button class="btn main" id="goEndless">Start endless words</button></div>
+    <h3>Read and respond: current events</h3><p class="lead">Read a news story, answer questions, then write about it.</p><div class="reads" id="news"></div>
+    <h3>Read and respond: great books</h3><p class="lead">Harder reading. Each one has a list of hard words to help you.</p><div class="reads" id="books"></div>
+    <h3>Type stories</h3><div class="reads" id="stories"></div>
+    <h3>Type Aesop's fables</h3><p class="lead">Classic tales in an older style, translated by V. S. Vernon Jones in 1912. Good for careful reading.</p><div class="reads" id="fables"></div>
+    <h3>Type from great books</h3><div class="reads" id="greats"></div>
+    <h3>Type work emails</h3><div class="reads" id="mails"></div>
+  </section>
+
+  <section id="v-shop" class="page" hidden>
+    <div class="me2"><div class="tryon"><canvas id="try" role="img" aria-label="Your character trying on the item"></canvas><div id="deal" aria-live="polite"></div></div><div><h2>Shop</h2><p class="lead">Pick something to try it on. Earn more bananas in Practice and Levels.</p><button class="btn sm" id="richBtn" aria-pressed="false"></button><div id="goods"></div></div></div>
+  </section>
+
+  <section id="v-character" class="page" hidden>
+    <div class="me2"><canvas id="big" role="img" aria-label="Your character"></canvas><div><h2 id="gotLine"></h2><p class="lead" id="avgLine"></p><h3>Animal</h3><div class="shelf" id="spec"></div><div id="items"></div></div></div>
+  </section>
+
+  <section id="v-progress" class="page" hidden>
+    <h2 id="prTitle"></h2><div class="tiles" id="prTiles"></div>
+    <h3>Your speed, in words per minute</h3><p class="key"><span class="k-plain">&#9679; No punctuation</span><span class="k-punct">&#9632; With punctuation</span><span class="k-check">&#9670; Speed check</span> Each mark is one run. Each line is the average of the latest 3 runs of that kind.</p><svg class="chart" id="chart" role="img" aria-label="Words per minute for each typing run"></svg>
+    <div class="two"><div><h3>Job skills</h3><ul id="skills"></ul></div><div><h3>Recent runs</h3><table id="runs"></table></div></div>
+  </section>
+
+  <section id="v-board" class="page" hidden>
+    <h2>Scoreboard</h2><p class="lead">Everyone who plays on this computer.</p>
+    <div class="two"><div><h3>Most improved</h3><ol class="rank" id="topGain"></ol></div><div><h3>Fastest average</h3><ol class="rank" id="topAvg"></ol></div></div>
+  </section>
+
+  <section id="v-staff" class="page" hidden>
+    <h2>Staff report</h2><p class="lead">Each kind of typing is compared only with itself: the average of the first 3 runs and the latest 3. Speed checks compare the first and the latest. Click a name to see that person day by day.</p>
+    <div class="tiles" id="stTiles"></div>
+    <p id="sampleNote" hidden>These numbers include made-up sample learners. Remove them before you share a real report.</p>
+    <div class="scroll"><table id="stTable"></table></div>
+    <div id="stOne" hidden><h3 id="oneName"></h3><p id="oneSkills"></p><p class="key"><span class="k-plain">&#9679; No punctuation</span><span class="k-punct">&#9632; With punctuation</span><span class="k-check">&#9670; Speed check</span> Each mark is one run. Each line is the average of the latest 3 runs of that kind.</p><svg class="chart" id="oneChart" role="img" aria-label="Words per minute for each typing run"></svg><table id="oneDays"></table></div>
+    <div class="row noprint" style="margin-top:18px"><button class="btn main" id="csv">Download for Excel</button><button class="btn" id="print">Print</button><button class="btn" id="sample"></button></div>
+    <div class="noprint"><h3>Current events articles</h3><p class="lead">Paste in a news article for learners to read and write about. It stays on this computer. The game asks general questions, so talk about the facts together.</p>
+      <ul id="artList"></ul><form id="artForm" autocomplete="off"><label>Title<input id="artTitle" maxlength="90"></label><label>Where it is from<input id="artSource" maxlength="90"></label><label class="wide">Article<textarea id="artText" rows="7"></textarea></label><div class="row wide"><button class="btn main">Add article</button><p id="artMsg" role="status"></p></div></form></div>
+    <p class="lead" style="margin-top:18px">Shows learners on this computer only. Anyone using this computer can open this page.</p>
+  </section>
+
+  <section id="v-play" hidden>
+    <div class="bar"><button class="btn sm" id="pBack">Levels</button><div class="ttl"><small id="pCh"></small><h2 id="pName"></h2></div><button class="btn sm" id="kbToggle">Keyboard guide</button><button class="btn main sm" id="pStop" hidden>Finish</button><button class="btn sm" id="pAgain">Start over</button></div>
+    <div class="stagegrid">
+      <div class="left">
+        <p id="pGoal"></p>
+        <div id="hud"><div><b id="hA">0</b><span>wpm</span></div><div><b id="hB">100%</b><span>accuracy</span></div><div><b id="hC">0:00</b><span>time</span></div><div class="noplain"><b id="hD">0</b><span>bananas</span></div></div>
+        <div id="typeBox"><div id="text"><div id="textIn"></div></div><div id="kbBox"><div id="kb" aria-hidden="true"></div><p id="kbTip"></p></div></div>
+        <div id="act"></div>
+      </div>
+      <div class="right"><canvas id="cv" role="img" aria-label="Game scene"></canvas><div id="side" aria-label="Flyer preview" hidden></div><p id="bubble" role="status" hidden></p>
+        <div id="result" role="dialog" aria-labelledby="rTitle" hidden><h2 id="rTitle"></h2><div id="rStars"></div><div class="nums" id="rNums"></div><div id="rNotes"></div><div id="rNew"></div><div class="row"><button class="btn main" id="rNext"></button><button class="btn" id="rAgain">Try again</button><button class="btn" id="rMap">Levels</button></div></div></div>
+    </div>
+  </section>
+</main>
+<dialog id="help" aria-labelledby="helpT">
+  <h2 id="helpT">Welcome to Career Climb</h2>
+  <p>Practice typing and job skills at your own speed.</p>
+  <ol>
+    <li><b>Make a player.</b> Type a nickname and pick an animal.</li>
+    <li><b>Want it simple? Turn on Plain mode.</b> It takes away the animals, bananas and moving pictures. The levels stay the same. Check the box when you make your player, or press "Plain mode" at the top at any time.</li>
+    <li><b>Press the big yellow button.</b> First you take a one-minute typing test. Later, you can see how much faster you are.</li>
+    <li><b>Play the levels.</b> When you finish a level, the next one opens. Mistakes are okay. You can always try again.</li>
+    <li><b>Turn on your sound</b> for the level "Answer the phone". You need to hear the caller.</li>
+  </ol>
+  <p class="tip">Your progress is saved on this computer only. Press Help at the top to read this again.</p>
+  <div id="demoNote" hidden><h3>Just taking a look?</h3>
+    <p>This is a demo. It works best in Chrome, on a computer with a keyboard.</p>
+    <label><input type="checkbox" id="demoOpen"> Open every level, so I can try any of them</label>
+    <ul><li>To see the progress reports, open "Staff report" at the bottom of the home page. Then press "Add sample learners".</li><li>Please do not type real client information here.</li></ul></div>
+  <button class="btn main" id="helpGo">Got it</button>
+</dialog>
+<script src="js/account.js"></script><script src="js/content.js"></script><script src="js/fables.js"></script><script src="js/bank.js"></script><script src="js/library.js"></script><script src="js/beast.js"></script><script src="js/scenes.js"></script><script src="js/store.js"></script><script src="js/typing.js"></script><script src="js/grammar.js"></script><script src="js/activities.js"></script><script src="js/office.js"></script><script src="js/read.js"></script><script src="js/call.js"></script><script src="js/app.js"></script>
+</body>
+</html>
