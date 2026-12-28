@@ -1,0 +1,165 @@
+from datetime import timedelta
+from importlib import import_module
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from clients.models import CaseNote, Client
+
+from .codes import CODE_PATTERN
+from .models import ClientBarcode
+
+SCAN_URL = '/api/kiosk/check-in/scan/'
+
+
+def make_client(first='Test'):
+    return Client.objects.create(first_name=first, last_name='Visitor', phone='4155550101', gender='M')
+
+
+class BarcodeTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.person = make_client()
+        self.kiosk = APIClient()
+
+    def scan(self, code):
+        return self.kiosk.post(SCAN_URL, {'code': code}, format='json')
+
+    def test_every_new_client_gets_their_own_code(self):
+        other = make_client('Other')
+        self.assertRegex(self.person.barcode.code, CODE_PATTERN)
+        self.assertNotEqual(self.person.barcode.code, other.barcode.code)
+
+    def test_editing_a_client_keeps_the_code(self):
+        code = self.person.barcode.code
+        self.person.first_name = 'Renamed'
+        self.person.save()
+        self.assertEqual(ClientBarcode.objects.get(client=self.person).code, code)
+
+    def test_migration_gives_existing_clients_a_code(self):
+        kept = self.person.barcode.code
+        other = make_client('Other')
+        ClientBarcode.objects.filter(client=other).delete()
+        import_module('barcodes.migrations.0002_existing_clients').add_barcodes(apps, None)
+        self.assertRegex(ClientBarcode.objects.get(client=other).code, CODE_PATTERN)
+        self.assertEqual(ClientBarcode.objects.get(client=self.person).code, kept)
+
+    def test_scan_checks_in_and_shares_only_a_first_name(self):
+        response = self.scan(self.person.barcode.code)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data, {'first_name': 'Test', 'already_checked_in': False, 'texted': False})
+        note = CaseNote.objects.get(client=self.person)
+        self.assertEqual(note.staff_member, 'Self check-in (kiosk)')
+        self.assertEqual(note.note_date, timezone.localdate())
+
+    def test_double_scan_is_one_visit_but_coming_back_later_is_two(self):
+        self.scan(self.person.barcode.code)
+        self.assertTrue(self.scan(self.person.barcode.code).data['already_checked_in'])
+        self.assertEqual(CaseNote.objects.count(), 1)
+        CaseNote.objects.update(created_at=timezone.now() - timedelta(hours=2))
+        self.assertFalse(self.scan(self.person.barcode.code).data['already_checked_in'])
+        self.assertEqual(CaseNote.objects.count(), 2)
+
+    def test_lower_case_and_spaces_still_scan(self):
+        self.assertEqual(self.scan(f' {self.person.barcode.code.lower()} ').status_code, 201)
+
+    def test_unknown_codes_save_nothing(self):
+        for code in ('MHH1', 'MHH' + '0' * 13, str(self.person.pk), '', None, ['x'], '4155550101'):
+            self.assertEqual(self.scan(code).status_code, 404, code)
+        self.assertEqual(self.kiosk.post(SCAN_URL, ['x'], format='json').status_code, 404)
+        self.assertFalse(CaseNote.objects.exists())
+
+    def test_only_staff_can_see_a_barcode(self):
+        url = f'/api/staff/clients/{self.person.pk}/barcode/'
+        self.assertIn(self.kiosk.get(url).status_code, (401, 403))
+        users = get_user_model().objects
+        browser = APIClient()
+        browser.force_login(users.create_user('visitor', password='x', role='volunteer'))
+        self.assertEqual(browser.get(url).status_code, 403)
+        browser.force_login(users.create_user('staff1', password='x', role='counselor'))
+        self.assertEqual(browser.get(url).data, {'code': self.person.barcode.code, 'name': 'Test Visitor'})
+        self.assertEqual(browser.get('/api/staff/clients/999999/barcode/').status_code, 404)
+
+
+@override_settings(
+    SMS_CHECKIN_REASON_ENABLED=True,
+    SMS_INBOUND_WEBHOOK_SECRET='secret',
+    AZURE_COMMUNICATION_SMS_FROM='+15555550100',
+)
+@patch('barcodes.texts.run_in_background', side_effect=lambda job, *args: job(*args))
+@patch('clients.notifications._sms_client')
+class CheckInTextTests(TestCase):
+    """No real texts: the Azure client is always a stand-in here."""
+
+    def setUp(self):
+        cache.clear()
+        self.person = make_client()
+        self.kiosk = APIClient()
+
+    def scan(self, person=None):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.kiosk.post(SCAN_URL, {'code': (person or self.person).barcode.code}, format='json')
+
+    def reply(self, message, phone='+14155550101'):
+        response = self.kiosk.post(
+            '/api/sms/inbound/?token=secret', {'from': phone, 'message': message}, format='json',
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def works(self, sms):
+        sms.return_value.send.return_value = [SimpleNamespace(successful=True, message_id='m1')]
+        return sms.return_value.send
+
+    def test_scan_asks_once_and_the_reply_lands_on_the_visit(self, sms, _background):
+        send = self.works(sms)
+        self.assertTrue(self.scan().data['texted'])
+        self.assertFalse(self.scan().data['texted'])
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs['to'], ['+14155550101'])
+        self.assertEqual(
+            send.call_args.kwargs['message'],
+            "Hi Test, you're checked in at MHH. What are you here for? "
+            'Reply with: class, resume help, job search, paperwork, or something else. Reply STOP to opt out.',
+        )
+        self.reply('Resume help')
+        self.reply('Thanks!')
+        self.assertEqual(
+            CaseNote.objects.get().content,
+            'Checked in by scanning their barcode.\nWhy they came in (by text): Resume help',
+        )
+
+    def test_shared_phone_puts_the_reply_on_whoever_scanned(self, sms, _background):
+        self.works(sms)
+        make_client('Sibling')
+        self.scan()
+        self.reply('Orientation')
+        self.assertIn('Orientation', CaseNote.objects.get(client=self.person).content)
+
+    def test_stop_and_late_replies_are_not_a_reason(self, sms, _background):
+        self.works(sms)
+        self.scan()
+        self.reply('STOP')
+        self.person.text_messages.filter(direction='outbound').update(
+            created_at=timezone.now() - timedelta(hours=5))
+        self.reply('See you next week')
+        self.assertEqual(CaseNote.objects.get().content, 'Checked in by scanning their barcode.')
+
+    def test_nobody_is_texted_when_off_opted_out_or_without_a_phone(self, sms, _background):
+        with override_settings(SMS_CHECKIN_REASON_ENABLED=False):
+            self.assertFalse(self.scan().data['texted'])
+        for change in ({'sms': False}, {'phone': ''}):
+            person = make_client('Other')
+            Client.objects.filter(pk=person.pk).update(**change)
+            self.assertFalse(self.scan(person).data['texted'], change)
+        sms.assert_not_called()
+
+    def test_still_checked_in_when_texting_is_down(self, sms, _background):
+        sms.side_effect = RuntimeError('down')
+        self.assertEqual(self.scan().status_code, 201)
+        self.assertEqual(CaseNote.objects.count(), 1)

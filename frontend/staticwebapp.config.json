@@ -6,6 +6,9 @@
       "/worker/",
       "/worker/*",
       "/worker.html",
+      "/card",
+      "/card/",
+      "/card/*",
       "/checkin",
       "/checkin/",
       "/checkin/*",
@@ -37,6 +40,11 @@
     {
       "route": "/climb",
       "redirect": "/climb/index.html",
+      "statusCode": 302
+    },
+    {
+      "route": "/card",
+      "redirect": "/card/",
       "statusCode": 302
     },
     {

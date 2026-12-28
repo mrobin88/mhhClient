@@ -164,7 +164,7 @@ const apps = [
   {
     name: 'Lobby check-in',
     who: 'Clients already in the system',
-    what: 'Phone number, tap their name, say why they came. Writes a case note for you.',
+    what: 'Scan their barcode, or type the code under it, and they are in. Or phone number, tap their name, say why they came. Either way it writes a case note for you. Their barcode is on their client page.',
     links: [{ href: '/checkin/', label: 'Open lobby check-in' }],
   },
   {
