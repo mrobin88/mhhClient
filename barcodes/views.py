@@ -14,6 +14,7 @@ from rest_framework.throttling import AnonRateThrottle
 from clients.kiosk_views import KIOSK_NOTE_AUTHOR
 from clients.models import CaseNote, Client
 from clients.staff_auth import StaffSessionAuthentication
+from profiles.models import WorkProfile
 
 from . import texts, wallet
 from .codes import clean_code
@@ -85,8 +86,18 @@ def barcode_check_in(request):
 def _card(code):
     code = clean_code(code)
     row = ClientBarcode.objects.filter(code=code).values_list(
-        'client__first_name', 'client__last_name').first() if code else None
-    return {'code': code, 'name': ' '.join(row)} if row else None
+        'client__first_name', 'client__last_name', 'client__work_profile__slug').first() if code else None
+    return {'code': code, 'name': ' '.join(row[:2]), 'link': wallet.profile_link(row[2])} if row else None
+
+
+def card_data(found):
+    google_url = ''
+    if wallet.google_ready():
+        try:
+            google_url = wallet.google_save_url(found['name'], found['code'], found['link'])
+        except Exception:
+            logger.exception('Could not make a Google Wallet link')
+    return {'name': found['name'], 'code': found['code'], 'apple': wallet.apple_ready(), 'google_url': google_url}
 
 
 CARD_NOT_FOUND = {'detail': 'We could not find this card. Ask staff to send you a new link.'}
@@ -101,18 +112,7 @@ def card(request):
     found = _card(request.data.get('code') if isinstance(request.data, dict) else None)
     if not found:
         return Response(CARD_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-    google_url = ''
-    if wallet.google_ready():
-        try:
-            google_url = wallet.google_save_url(found['name'], found['code'])
-        except Exception:
-            logger.exception('Could not make a Google Wallet link')
-    return Response({
-        'name': found['name'],
-        'code': found['code'],
-        'apple': wallet.apple_ready(),
-        'google_url': google_url,
-    })
+    return Response(card_data(found))
 
 
 @api_view(['GET'])
@@ -124,7 +124,7 @@ def card_apple(request, code):
     if not found or not wallet.apple_ready():
         return Response(CARD_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
     try:
-        data = wallet.apple_pass(found['name'], found['code'])
+        data = wallet.apple_pass(found['name'], found['code'], found['link'])
     except Exception:
         logger.exception('Could not make an Apple Wallet pass')
         return Response(
@@ -149,7 +149,11 @@ def staff_client_barcode(request, pk):
         return Response({'error': 'Client not found.'}, status=status.HTTP_404_NOT_FOUND)
     barcode, _ = ClientBarcode.objects.get_or_create(client_id=pk)
     if request.method == 'GET':
-        return Response({'code': barcode.code, 'name': f'{client.first_name} {client.last_name}'})
+        found = _card(barcode.code)
+        return Response({
+            'code': barcode.code, 'name': found['name'],
+            'profile': WorkProfile.objects.filter(client_id=pk).values_list('slug', flat=True).first() or '',
+        })
     delivery = request.data.get('delivery') if isinstance(request.data, dict) else None
     if delivery not in ('sms', 'email'):
         return Response({'error': 'Choose text or email.'}, status=status.HTTP_400_BAD_REQUEST)

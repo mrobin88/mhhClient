@@ -12,6 +12,8 @@
       <ProfileView v-if="person" :person="person" :load-resume="() => client.file('profiles/me/resume/')" />
     </template>
 
+    <MyCard v-else-if="page?.profile && screen === 'card'" :link="link" @signed-out="emit('signedOut')" />
+
     <div v-else-if="page?.profile && screen === 'jobs'" class="block">
       <h1>Jobs</h1>
       <JobFinder :all="page.jobs" :choices="page.job_choices" :my-hours="page.profile.hours" :busy="busy" @apply="(job) => run('profiles/me/apply/', { job: job.id }, `Sent. ${job.company} got your profile.`)" />
@@ -90,6 +92,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import Conversation from './Conversation.vue'
 import CredentialList from './CredentialList.vue'
 import JobFinder from './JobFinder.vue'
+import MyCard from './MyCard.vue'
 import ProfileEditor from './ProfileEditor.vue'
 import ProfileView from './ProfileView.vue'
 import SiteHeader from './SiteHeader.vue'
@@ -106,7 +109,7 @@ const person = ref<FullPerson | null>(null)
 const talking = ref(0)
 
 const tabs = computed<[string, string, number?][]>(() => [
-  ['', 'My profile'], ['jobs', 'Jobs'], ['messages', 'Messages', page.value?.contacts.filter((c) => c.unread).length],
+  ['', 'My profile'], ['card', 'My card'], ['jobs', 'Jobs'], ['messages', 'Messages', page.value?.contacts.filter((c) => c.unread).length],
 ])
 const daysLeft = computed(() => {
   const until = page.value?.profile?.open_until

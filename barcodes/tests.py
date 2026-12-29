@@ -83,7 +83,7 @@ class BarcodeTests(TestCase):
         browser.force_login(users.create_user('visitor', password='x', role='volunteer'))
         self.assertEqual(browser.get(url).status_code, 403)
         browser.force_login(users.create_user('staff1', password='x', role='counselor'))
-        self.assertEqual(browser.get(url).data, {'code': self.person.barcode.code, 'name': 'Test Visitor'})
+        self.assertEqual(browser.get(url).data, {'code': self.person.barcode.code, 'name': 'Test Visitor', 'profile': ''})
         self.assertEqual(browser.get('/api/staff/clients/999999/barcode/').status_code, 404)
 
 

@@ -24,6 +24,12 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 - Employers search people, and clients search jobs, in plain words, including days, times and pay. It is in `frontend/src/profiles/search.ts`.
 - Proof of employment is saved to the client's Documents.
 
+## The ID card
+
+**My card** shows the client their MHH ID card. The back has a QR code and link to their work profile, which only opens while they are open to work. Staff print both sides from the **ID card** box, and the wallet cards carry the same link.
+
+The Apple and Google Wallet buttons turn on when their settings are filled in (see `barcodes/README.md`). Until then, a labeled preview shows when `DEBUG=true`, and nothing shows on the live site.
+
 ## Messages
 
 Clients and employers can write back and forth under each contact, before any phone number is shared. Staff can read every conversation, and both sides are told so. Either side can end one for good. After 5 messages with no answer, the sender has to wait. An open conversation checks for new messages every 5 seconds, but neither side gets a text or email yet.

@@ -22,6 +22,8 @@ HINT = 'Scan this at the front door to check in.'
 ADDRESS = '169 11th St., San Francisco, CA 94103'
 WEBSITE = 'missionhiringhall.org'
 PHONE = '415.626.1919'
+# Browsers may cut off a Google Wallet link longer than this.
+GOOGLE_LINK_LIMIT = 1800
 
 
 def apple_ready():
@@ -34,7 +36,12 @@ def google_ready():
     return bool(settings.GOOGLE_WALLET_ISSUER_ID and settings.GOOGLE_WALLET_KEY_BASE64)
 
 
-def apple_pass(name, code):
+def profile_link(slug):
+    """Their public work profile. It only opens while they are open to work."""
+    return f"{settings.PUBLIC_APP_BASE_URL.rstrip('/')}/profiles/#p/{slug}" if slug else ''
+
+
+def apple_pass(name, code, link=''):
     """Return the bytes of a signed .pkpass file."""
     files = {name: (FILES / name).read_bytes() for name in IMAGES}
     files['pass.json'] = json.dumps({
@@ -52,6 +59,7 @@ def apple_pass(name, code):
             'primaryFields': [{'key': 'name', 'label': 'PARTICIPANT NAME', 'value': name}],
             'secondaryFields': [{'key': 'id', 'label': 'CLIENT ID', 'value': shown_code(code)}],
             'backFields': [
+                *([{'key': 'profile', 'label': 'My work profile', 'value': link}] if link else []),
                 {'key': 'how', 'label': 'How to use it', 'value': HINT},
                 {'key': 'address', 'label': 'Address', 'value': ADDRESS},
                 {'key': 'phone', 'label': 'Phone', 'value': PHONE},
@@ -96,7 +104,7 @@ def _b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
 
 
-def google_save_url(name, code):
+def google_save_url(name, code, link=''):
     """A link that offers to save the card. Google makes the card from what is inside the link."""
     account = json.loads(base64.b64decode(settings.GOOGLE_WALLET_KEY_BASE64))
     issuer = settings.GOOGLE_WALLET_ISSUER_ID
@@ -122,10 +130,10 @@ def google_save_url(name, code):
                 'hexBackgroundColor': '#e69225',
                 'barcode': {'type': 'CODE_128', 'value': code, 'alternateText': shown_code(code)},
                 'logo': {'sourceUri': {'uri': f"{settings.PUBLIC_APP_BASE_URL.rstrip('/')}/mhh-wallet-logo.png"}},
-                'textModulesData': [
-                    {'id': 'client_id', 'header': 'Client ID', 'body': shown_code(code)},
-                    {'id': 'contact', 'header': ORGANIZATION, 'body': f'{ADDRESS}\n{WEBSITE} | {PHONE}'},
-                ],
+                # Only one of these fits in a link this long, and the card already says Mission Hiring Hall.
+                **({'linksModuleData': {'uris': [{'uri': link, 'description': 'My work profile'}]}} if link else {
+                    'textModulesData': [
+                        {'id': 'contact', 'header': ORGANIZATION, 'body': f'{ADDRESS}\n{WEBSITE} | {PHONE}'}]}),
             }],
         },
     }
@@ -135,4 +143,6 @@ def google_save_url(name, code):
     )
     key = serialization.load_pem_private_key(account['private_key'].encode(), password=None)
     signature = key.sign(signed.encode(), padding.PKCS1v15(), hashes.SHA256())
-    return f'https://pay.google.com/gp/v/save/{signed}.{_b64url(signature)}'
+    url = f'https://pay.google.com/gp/v/save/{signed}.{_b64url(signature)}'
+    # Too long, so keep the card working and leave the profile link off.
+    return google_save_url(name, code) if link and len(url) > GOOGLE_LINK_LIMIT else url

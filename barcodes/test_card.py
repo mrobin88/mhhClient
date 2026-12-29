@@ -20,6 +20,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from clients.models import Client
+from profiles.models import WorkProfile
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
@@ -39,7 +40,7 @@ def wallet_settings():
         'APPLE_WALLET_P12_BASE64': base64.b64encode(p12).decode(), 'APPLE_WALLET_P12_PASSWORD': 'pw',
         'GOOGLE_WALLET_ISSUER_ID': '123',
         'GOOGLE_WALLET_KEY_BASE64': base64.b64encode(
-            json.dumps({'client_email': 'a@b.test', 'private_key': pem}).encode()).decode(),
+            json.dumps({'client_email': 'mhh-wallet-cards@mission-hiring-hall-wallet.iam.gserviceaccount.com', 'private_key': pem}).encode()).decode(),
     }
 
 
@@ -85,6 +86,23 @@ class CardTests(TestCase):
         KEY.public_key().verify(raw(signature), f'{head}.{claims}'.encode(), padding.PKCS1v15(), hashes.SHA256())
         self.assertEqual(json.loads(raw(claims))['payload']['genericObjects'][0]['barcode']['value'], self.code)
         self.assertLess(len(url), 1800)
+
+    @override_settings(PUBLIC_APP_BASE_URL='https://app.missionhiringhall.test/')
+    def test_wallet_cards_link_to_the_work_profile(self):
+        profile = WorkProfile.objects.create(client=self.person, headline='Guard', agreed_at=datetime.now(timezone.utc))
+        link = f'https://app.missionhiringhall.test/profiles/#p/{profile.slug}'
+        with override_settings(**wallet_settings()):
+            package = zipfile.ZipFile(io.BytesIO(self.phone.get(f'/api/card/{self.code}/mhh-card.pkpass').content))
+            url = self.card(self.code).data['google_url']
+        self.assertEqual(json.loads(package.read('pass.json'))['generic']['backFields'][0]['value'], link)
+        claims = url.split('.')[-2]
+        saved = json.loads(base64.urlsafe_b64decode(claims + '=' * (-len(claims) % 4)))['payload']['genericObjects'][0]
+        self.assertEqual(saved['linksModuleData']['uris'][0]['uri'], link)
+        self.assertLess(len(url), 1800)
+        with override_settings(**wallet_settings(), PUBLIC_APP_BASE_URL=f'https://{"x" * 150}.test'):
+            url = self.card(self.code).data['google_url']
+        claims = url.split('.')[-2]
+        self.assertNotIn(b'linksModuleData', base64.urlsafe_b64decode(claims + '=' * (-len(claims) % 4)))
 
     def test_broken_wallet_settings_still_show_the_barcode(self):
         with override_settings(**{**wallet_settings(), 'APPLE_WALLET_P12_BASE64': 'bad', 'GOOGLE_WALLET_KEY_BASE64': 'bad'}):

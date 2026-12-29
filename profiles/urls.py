@@ -8,6 +8,7 @@ urlpatterns = [
     path('profiles/me/preview/', views.my_preview),
     path('profiles/me/photo/', views.my_photo),
     path('profiles/me/resume/', views.my_resume),
+    path('profiles/me/card/', views.my_card),
     path('profiles/me/proof/', views.my_proof),
     path('profiles/me/apply/', views.apply),
     path('profiles/me/share/', views.share),

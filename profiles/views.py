@@ -20,6 +20,9 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
+from barcodes.models import ClientBarcode
+from barcodes.views import card_data
+from barcodes.wallet import profile_link
 from careerclimb.views import _session as client_session
 from clients.document_upload_service import (
     IMAGE_OR_DOCUMENT_EXTENSIONS, save_client_document, validate_self_upload,
@@ -376,6 +379,17 @@ def bad_upload(upload):
         # The shared check trusts the type the browser claims. People open these, so check the name too.
         return 'Only images, PDF, Word, or text files are allowed.'
     return 'That file is too big. Use one under 15 MB.' if upload.size > MAX_UPLOAD_BYTES else ''
+
+
+@for_client(['GET'])
+def my_card(request, client):
+    barcode, _ = ClientBarcode.objects.get_or_create(client=client)
+    slug = WorkProfile.objects.filter(client=client).values_list('slug', flat=True).first()
+    return Response({
+        **card_data({'name': f'{client.first_name} {client.last_name}', 'code': barcode.code, 'link': profile_link(slug)}),
+        # Pretend wallet buttons are for demos. Real clients only get buttons that work.
+        'preview': settings.DEBUG,
+    })
 
 
 @for_client(['GET', 'POST'])

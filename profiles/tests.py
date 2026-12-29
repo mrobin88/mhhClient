@@ -528,3 +528,16 @@ class ProfileTests(TestCase):
         for employer in (api, other):
             self.assertEqual(len(self.send(employer, 'employers/home/', method='get')['contacts']), 1)
         self.send(self.staff_api, 'staff/clients/999999/hiring/', expect=404, method='get')
+
+    def test_their_card_has_a_link_to_their_profile(self):
+        with override_settings(DEBUG=False):
+            card = self.send(self.client_api, 'profiles/me/card/', method='get')
+        self.assertEqual((card['name'], card['apple'], card['google_url'], card['preview']), ('Marcus Tester', False, '', False))
+        with override_settings(DEBUG=True):
+            self.assertTrue(self.send(self.client_api, 'profiles/me/card/', method='get')['preview'])
+        self.assertIn(APIClient().get('/api/profiles/me/card/').status_code, (401, 403))
+        staff = f'staff/clients/{self.person.pk}/barcode/'
+        self.assertEqual(self.send(self.staff_api, staff, method='get')['profile'], '')
+        slug = self.make_profile()['profile']['slug']
+        self.assertEqual(self.send(self.staff_api, staff, method='get')['profile'], slug)
+        self.assertNotIn(slug, str(self.send(APIClient(), 'card/', {'code': card['code']})))

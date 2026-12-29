@@ -131,3 +131,13 @@ details{margin-top:.8rem}summary{font-weight:600;cursor:pointer;min-height:44px;
 .finder>.search{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:560px){.finder>.search{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}}
 .form>.btn+.err{margin-top:.6rem}
 .start{max-width:34rem}.known{background:var(--greenbg);border-radius:12px;padding:1rem 1.1rem;margin:1rem 0}.known h2{margin:0 0 .4rem}.known p{margin:.5rem 0}
+.mhh-card{display:block;width:100%;height:auto;margin-bottom:1rem}
+.wallets{display:grid;gap:.6rem;margin-bottom:.6rem}.wallets .btn{text-align:center;justify-content:center}
+.wallet-preview{border:0;border-radius:22px;padding:1.3rem;width:min(24rem,calc(100vw - 2rem));background:#1c1c1e;color:#fff}.wallet-preview::backdrop{background:rgb(0 0 0/.6)}.wallet-preview.google{background:#e8eaed;color:var(--ink)}
+.wallet-preview .tag{background:var(--orange);color:var(--ink);font-weight:700;border-radius:8px;padding:.5rem .8rem;margin:0 0 .9rem}
+.pass{background:#fff;color:var(--ink);border-radius:14px;padding:1.1rem;margin:.7rem 0 1rem;overflow-wrap:anywhere}.google .pass{border-top:12px solid var(--orange)}
+.pass header{display:flex;justify-content:space-between;gap:1rem;font-weight:700;margin-bottom:1rem;text-align:right}.pass header img{height:44px}.pass small{display:block;color:var(--rust);font-size:.75rem;font-weight:700}.pass strong{display:block;margin-bottom:.7rem}.pass .who{font-size:1.4rem;line-height:1.2}
+.bars{text-align:center;font-size:.9rem;margin-top:1rem}.bars svg{display:block;margin:0 auto .3rem;max-width:100%;height:70px}
+.pass dt{color:var(--rust);font-weight:700;font-size:.85rem}.pass dd{margin:0 0 .8rem}
+.wallet-preview .btn{color:var(--ink)}.wallet-preview .btn.main{background:var(--orange);border-color:var(--orange);color:var(--ink)}
+.panel>.btns+.note,.panel>p+.note{margin-top:.7rem}
