@@ -26,3 +26,7 @@ venv/bin/python manage.py createsuperuser
 - Staff app: `http://localhost:5173/staff/`
 - Django: `http://localhost:8000/admin/`
 - Public frontend: `http://localhost:5173`
+
+## Work profiles and employers
+
+At `/profiles/`, clients make a LinkedIn-style profile and search for jobs, and employers MHH has approved can find them, message them and post jobs. Staff follow along under **Jobs and employers**. See [profiles/README.md](profiles/README.md).

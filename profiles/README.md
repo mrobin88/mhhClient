@@ -1,0 +1,73 @@
+# Work profiles and employers
+
+Clients build a work profile (photo, about, hours, experience, education, skills, languages, resume), employers MHH has approved can find them, and staff see every contact.
+
+| Who | Where | Signs in with |
+| --- | --- | --- |
+| Client | `/profiles/` | Phone number and the PIN from the **Career Climb** box on their client page |
+| Employer | `/profiles/`, the same sign-in page, then their own site | Email and password, after an admin approves them and marks the fee paid |
+| Staff | Staff app: **Jobs and employers**, and **Verified certificates** on each client page | Their usual staff login |
+
+## Rules the server enforces
+
+- Employers see a first name, last initial and the profile. Full name, phone and email appear only after the client applies or presses **Share**.
+- Nobody is listed until they agree. A listing ends after 3 weeks unless they say they are still looking.
+- "Verified by MHH" means a staff member checked the certificate. Uploads and class attendance are shown to staff as evidence, but never count by themselves. Expired ones are hidden.
+- Employers are not Django users, so they can never sign in to anything meant for staff. Keep it that way.
+- Turning off an employer's access works right away and hides their jobs.
+- Resumes are private until the client turns on sharing, and are never on the public link. Uploading one replaces the resume on their MHH client record.
+- Photos are shrunk to a small square and saved again, which drops the location phones hide in them.
+- Hours are a start and end for each day. An end at or before the start means the next day. The matching for employers is in `frontend/src/profiles/hours.ts`.
+- A new profile starts with suggestions from the client's MHH record: a finished program, jobs MHH placed them in, and their language. They uncheck what they don't want before anything is saved. What may be suggested is in `from_record.py`.
+- A job post saves its pay, area, days and hours in separate boxes so clients can filter by them. `Job.hourly` turns yearly pay into hourly. The list of areas is `Job.AREAS`.
+- Employers search people, and clients search jobs, in plain words, including days, times and pay. It is in `frontend/src/profiles/search.ts`.
+- Proof of employment is saved to the client's Documents.
+
+## Messages
+
+Clients and employers can write back and forth under each contact, before any phone number is shared. Staff can read every conversation, and both sides are told so. Either side can end one for good. After 5 messages with no answer, the sender has to wait. An open conversation checks for new messages every 5 seconds, but neither side gets a text or email yet.
+
+## Employment verification form (OEWD)
+
+1. The client applies or shares their details, and the employer presses **I hired them** under Contacts.
+2. The employer fills in the employment questions and signs. The client's name, company name and job title are already known, and the address is remembered from their last form.
+3. Staff open the form under **Jobs and employers**, read it and sign for MHH.
+4. The finished PDF is saved in the client's Documents, ready to send to OEWD. It cannot be edited after that.
+
+The education and diploma sections are left blank. The blank form is `forms/oewd-employment-verification-06-26.pdf`. When OEWD puts out a new version, replace it and check the positions in `hire_forms.py`, because answers are placed by position.
+
+Ask OEWD whether they accept signatures made on a screen before relying on this.
+
+## Emails to MHH
+
+These go to `EMPLOYER_ALERT_EMAIL`, which is `info@missionhiringhall.org` unless the server says otherwise. Replying writes to the employer.
+
+- A company asks for access
+- An admin approves a company, so the access fee is due
+- An admin marks the fee as paid
+- An employer asks for a spotlight event or job fair
+
+They use the site's existing email settings. If email is not set up, as on a laptop, nothing is sent and the site works as usual.
+
+## Try it on your computer
+
+1. Set up the project as the main README says, then run `python manage.py migrate`. Use `DEBUG=true`.
+2. Start it with `./start-dev.sh` and open `/profiles/`.
+3. In the staff app, open a client and make a PIN in the **Career Climb** box. Sign in at `/profiles/` with their phone number and PIN.
+4. For an employer, press **Ask for access** at `/profiles/`. Then, as an admin, approve them and mark the fee as paid under **Jobs and employers**.
+
+Run the tests with `python manage.py test profiles`.
+
+## Going live
+
+- Merging to `main` deploys right away. It adds the tables for this app and changes no existing ones.
+- One new Python package, `pypdf`, and one new frontend package, `qrcode-generator`.
+- Set `EMPLOYER_ALERT_EMAIL` if the emails should go somewhere else.
+
+## Not built
+
+- Alerts to clients and employers: the 3-week reminder, new messages, applications and approvals only show on screen.
+- Taking payment: an admin marks the fee as paid.
+- Recording the job placement: staff still do that after they see the proof.
+
+Get a security review before real clients or employers use this.

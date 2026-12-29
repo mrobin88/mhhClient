@@ -31,3 +31,6 @@ Pillow==10.4.0
 
 # Signup list PDF from the Clients admin action
 fpdf2==2.8.4
+
+# Fills in the OEWD employment verification form
+pypdf==6.21.4

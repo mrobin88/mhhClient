@@ -220,6 +220,13 @@ const navGroups: { title: string; items: NavItem[] }[] = [
         match: ['PitStopApplications', 'PitStopApplicationDetail'],
       },
       {
+        label: 'Jobs and employers',
+        hint: 'Applications, employer requests, and who got hired',
+        icon: 'handshake',
+        to: '/jobs-employers',
+        match: ['WorkProfiles'],
+      },
+      {
         label: 'Classes',
         hint: 'Dates, rosters, and sign-in sheets',
         icon: 'event',
@@ -284,6 +291,12 @@ const navGroups: { title: string; items: NavItem[] }[] = [
         href: '/checkin/',
       },
       {
+        label: 'Work profiles',
+        hint: 'Where clients and employers sign in',
+        icon: 'badge',
+        href: '/profiles/',
+      },
+      {
         label: 'Worker clock',
         hint: 'Where Pit Stop workers clock in and out',
         icon: 'schedule',
@@ -327,6 +340,7 @@ const currentSection = computed(() => {
     return name === 'ClientDetail' ? 'Client' : 'Clients'
   }
   if (name === 'PitStopApplications' || name === 'PitStopApplicationDetail') return 'Pit Stop applications'
+  if (name === 'WorkProfiles') return 'Jobs and employers'
   if (name === 'TicketDetail') return 'Suggestions'
   if (name === 'CreateSkill') return 'Training note'
   if (name === 'HowItWorks') return 'Guide'
@@ -374,6 +388,7 @@ const mainClass = computed(() => {
     'HowItWorks',
     'PitStopApplications',
     'PitStopApplicationDetail',
+    'WorkProfiles',
   ].includes(String(route.name))
     ? 'staff-main-wide'
     : 'max-w-lg'

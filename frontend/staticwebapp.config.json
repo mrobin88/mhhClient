@@ -9,6 +9,9 @@
       "/card",
       "/card/",
       "/card/*",
+      "/profiles",
+      "/profiles/",
+      "/profiles/*",
       "/checkin",
       "/checkin/",
       "/checkin/*",
@@ -45,6 +48,11 @@
     {
       "route": "/card",
       "redirect": "/card/",
+      "statusCode": 302
+    },
+    {
+      "route": "/profiles",
+      "redirect": "/profiles/",
       "statusCode": 302
     },
     {

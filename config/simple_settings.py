@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'clients',
     'careerclimb',
     'barcodes.apps.BarcodesConfig',
+    'profiles.apps.ProfilesConfig',
     'corsheaders',
     'storages',  # Django-storages for Azure Blob Storage
 ]
@@ -267,6 +268,8 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@missionhiringhall.org')
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 SUPPORT_EMAIL = os.getenv('SUPPORT_EMAIL', 'info@missionhiringhall.org')
+# Employer requests, access fees and event requests (profiles app)
+EMPLOYER_ALERT_EMAIL = os.getenv('EMPLOYER_ALERT_EMAIL', 'info@missionhiringhall.org')
 
 # Case note alert email (fallback if staff member email not found)
 CASE_NOTE_ALERT_EMAIL = os.getenv('CASE_NOTE_ALERT_EMAIL', None)
