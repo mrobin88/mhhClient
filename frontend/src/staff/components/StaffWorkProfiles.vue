@@ -58,6 +58,16 @@
               <a class="staff-btn staff-btn-secondary staff-btn-sm" :href="getApiUrl(`/api/staff/hire-forms/${row.id}/pdf/`)" target="_blank" rel="noopener">Open the form</a>
               <button v-if="!row.provider_signed_at && signing !== row.id" type="button" class="staff-btn staff-btn-primary staff-btn-sm" @click="startSigning(row.id)">Sign for MHH</button>
             </div>
+            <p v-if="row.recorded" class="text-xs text-stone-500">Placement recorded in MHH’s records.</p>
+            <form v-else-if="row.provider_signed_at" class="placement" @submit.prevent="recordPlacement(row, $event)">
+              <p class="text-sm"><strong>Add this to MHH’s job placements?</strong> {{ row.job_title }} at {{ row.company }}, ${{ row.hourly_wage }} an hour, {{ Number(row.weekly_hours) }} hours a week, starting {{ new Date(`${row.start_date}T12:00`).toLocaleDateString() }}.</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <select name="work_type" class="staff-input status" :aria-label="`Work type for ${row.name}`">
+                  <option v-for="[key, label] in data.work_types" :key="key" :value="key" :selected="key === (Number(row.weekly_hours) >= 35 ? 'full_time' : 'part_time')">{{ label }}</option>
+                </select>
+                <button class="staff-btn staff-btn-primary staff-btn-sm" :disabled="busy">Add to placements</button>
+              </div>
+            </form>
             <form v-if="signing === row.id && !row.provider_signed_at" class="sign" @submit.prevent="signForm(row)">
               <SignaturePad v-model="sign" />
               <div class="flex flex-wrap gap-2">
@@ -146,7 +156,9 @@ interface Data {
     about: string; status: string; created_at: string; message_count: number
   }[]
   my_name: string
+  work_types: [string, string][]
   hire_forms: {
+    start_date: string; hourly_wage: string; weekly_hours: string; recorded: boolean
     id: number; client_id: number; name: string; company: string; job_title: string; signer_name: string
     signed_at: string; provider_name: string; provider_signed_at: string | null
   }[]
@@ -222,6 +234,11 @@ async function read(id: number) {
 function startSigning(id: number) {
   sign.value = { signer_name: data.value!.my_name, signature: '', sign_typed: false }
   signing.value = id
+}
+
+async function recordPlacement(row: Data['hire_forms'][number], event: Event) {
+  const work_type = new FormData(event.target as HTMLFormElement).get('work_type')
+  if (await post(`${row.id}/placement/`, { work_type }, 'hire-forms')) toast.success('Added to job placements.')
 }
 
 async function signForm(row: Data['hire_forms'][number]) {

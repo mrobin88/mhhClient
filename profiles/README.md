@@ -31,9 +31,10 @@ Clients and employers can write back and forth under each contact, before any ph
 ## Employment verification form (OEWD)
 
 1. The client applies or shares their details, and the employer presses **I hired them** under Contacts.
-2. The employer fills in the employment questions and signs. The client's name, company name and job title are already known, and the address is remembered from their last form.
+2. The employer fills in the employment questions and signs. The client's name, company name and job title are already known, and the address is remembered from their last form. The contact's status becomes **Hired**.
 3. Staff open the form under **Jobs and employers**, read it and sign for MHH.
 4. The finished PDF is saved in the client's Documents, ready to send to OEWD. It cannot be edited after that.
+5. Staff check the job, pay and start date, choose full-time, part-time or contract, and press **Add to placements**. That creates the `JobPlacement` the reports count.
 
 The education and diploma sections are left blank. The blank form is `forms/oewd-employment-verification-06-26.pdf`. When OEWD puts out a new version, replace it and check the positions in `hire_forms.py`, because answers are placed by position.
 
@@ -69,6 +70,6 @@ Run the tests with `python manage.py test profiles`.
 
 - Alerts to clients and employers: the 3-week reminder, new messages, applications and approvals only show on screen.
 - Taking payment: an admin marks the fee as paid.
-- Recording the job placement: staff still do that after they see the proof.
+- Recording a placement for a hire that has no signed form.
 
 Get a security review before real clients or employers use this.

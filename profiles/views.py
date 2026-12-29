@@ -24,7 +24,7 @@ from careerclimb.views import _session as client_session
 from clients.document_upload_service import (
     IMAGE_OR_DOCUMENT_EXTENSIONS, save_client_document, validate_self_upload,
 )
-from clients.models import Client, Document
+from clients.models import Client, Document, JobPlacement
 from clients.staff_auth import StaffSessionAuthentication
 from clients.staff_utils import staff_display_name, staff_skips_client_auto_assign as is_admin
 
@@ -735,7 +735,10 @@ def staff_tracking(request):
             'company': f.contact.employer.company, 'job_title': f.job_title, 'signer_name': f.signer_name,
             # A string, because JSON would drop the microseconds and signing compares it exactly.
             'signed_at': f.signed_at.isoformat(), 'provider_name': f.provider_name, 'provider_signed_at': f.provider_signed_at,
+            'start_date': f.start_date, 'hourly_wage': f.hourly_wage, 'weekly_hours': f.weekly_hours,
+            'recorded': f.placement_id is not None,
         } for f in full_forms().defer('contact__client__ssn', 'signature', 'provider_signature')[:100]],
+        'work_types': JobPlacement.WORK_TYPE_CHOICES,
         'my_name': staff_display_name(request.user),
         'employers': [{
             'id': e.pk, 'company': e.company, 'contact_name': e.contact_name, 'email': e.email, 'phone': e.phone,
@@ -832,6 +835,30 @@ def staff_sign_hire_form(request, pk):
     return Response({'ok': True})
 
 
+@for_staff(['POST'])
+def staff_record_placement(request, pk):
+    """Adds the hire to MHH's job placements, which the reports count. The facts come from the signed form."""
+    work_type = text(request, 'work_type', 20)
+    if work_type not in dict(JobPlacement.WORK_TYPE_CHOICES):
+        return error('Choose full-time, part-time or contract.')
+    with transaction.atomic():
+        if not HireForm.objects.select_for_update().filter(pk=pk).exists():
+            return error('Form not found.', 404)
+        form = full_forms().get(pk=pk)
+        if not form.provider_signed_at:
+            return error('Sign the form for MHH first.', 409)
+        if form.placement_id:
+            return error('This placement is already in MHH’s records.', 409)
+        form.placement = JobPlacement.objects.create(
+            client=form.contact.client, employer=form.contact.employer.company, work_type=work_type,
+            job_title=form.job_title, hourly_rate=form.hourly_wage, start_date=form.start_date,
+            employer_address=f'{form.address}, {form.city}, {form.state} {form.zip_code}',
+            notes='From the signed employment verification form.',
+            created_by_user=request.user, created_by_name=staff_display_name(request.user)[:100])
+        form.save(update_fields=['placement'])
+    return Response({'ok': True})
+
+
 @for_staff(['POST'], admin=True)
 def staff_event(request, pk):
     status = text(request, 'status', 10)
@@ -895,6 +922,12 @@ def staff_credentials(request, pk):
     })
 
 
+def hire_step(form):
+    if not form.provider_signed_at:
+        return 'signed'
+    return 'recorded' if form.placement_id else 'done'
+
+
 @for_staff(['GET'])
 def staff_client_hiring(request, pk):
     """Everything between this client and employers. Staff only: an employer never sees the others."""
@@ -909,6 +942,6 @@ def staff_client_hiring(request, pk):
         'proof_at': profile and profile.proof_at,
         'contacts': [{
             **contact_data(c), 'company': c.employer.company, 'message_count': c.message_count,
-            'hire_form': ('done' if c.hire_form.provider_signed_at else 'signed') if hasattr(c, 'hire_form') else '',
+            'hire_form': hire_step(c.hire_form) if hasattr(c, 'hire_form') else '',
         } for c in contacts],
     })

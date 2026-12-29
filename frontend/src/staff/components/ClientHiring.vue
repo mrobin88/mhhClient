@@ -23,7 +23,7 @@
             <span class="block text-xs text-stone-500">{{ row.source_label }} on {{ day(row.created_at) }}: {{ row.about }}</span>
             <span class="block text-xs text-stone-500">
               {{ row.message_count }} {{ row.message_count === 1 ? 'message' : 'messages' }}<template v-if="row.hire_form">.
-              {{ row.hire_form === 'done' ? 'Hiring form finished' : 'Hiring form needs MHH’s signature' }}</template>
+              {{ FORM[row.hire_form] }}</template>
             </span>
           </span>
           <select class="staff-input status" :value="row.status" :disabled="busy" :aria-label="`Status with ${row.company}`" @change="setStatus(row, $event)">
@@ -45,10 +45,16 @@ import StaffTip from './StaffTip.vue'
 
 interface Row {
   id: number; company: string; source_label: string; about: string; status: string
-  created_at: string; message_count: number; hire_form: '' | 'signed' | 'done'
+  created_at: string; message_count: number; hire_form: '' | 'signed' | 'done' | 'recorded'
 }
 interface Data {
   statuses: [string, string][]; hired_at: string | null; proof_at: string | null; contacts: Row[]
+}
+
+const FORM = {
+  signed: 'Hiring form needs MHH’s signature',
+  done: 'Hiring form finished. The placement still needs to be confirmed',
+  recorded: 'Hiring form finished and placement recorded',
 }
 
 const props = defineProps<{ clientId: number }>()

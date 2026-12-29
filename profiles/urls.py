@@ -29,6 +29,7 @@ urlpatterns = [
     path('employers/hire-forms/<int:pk>/pdf/', views.employer_hire_pdf),
     path('staff/hire-forms/<int:pk>/pdf/', views.staff_hire_pdf),
     path('staff/hire-forms/<int:pk>/sign/', views.staff_sign_hire_form),
+    path('staff/hire-forms/<int:pk>/placement/', views.staff_record_placement),
     path('staff/profiles/', views.staff_tracking),
     path('staff/profiles/contacts/<int:pk>/', views.staff_contact),
     path('staff/profiles/contacts/<int:pk>/messages/', views.staff_conversation),

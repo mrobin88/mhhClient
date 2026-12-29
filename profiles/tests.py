@@ -250,6 +250,27 @@ class ProfileTests(TestCase):
         self.assertIsNotNone(WorkProfile.objects.get().proof_at)
         self.send(api, url, self.HIRE, 409)
 
+    def test_a_signed_hire_becomes_a_placement_once(self):
+        api, url = self.hire()
+        self.send(api, url, self.HIRE)
+        form = HireForm.objects.get()
+        place, full = f'staff/hire-forms/{form.pk}/placement/', {'work_type': 'full_time'}
+        self.send(self.staff_api, place, full, 409)
+        HireForm.objects.update(provider_signed_at=timezone.now(), provider_name='Case Manager')
+        for outsider in (api, self.client_api):
+            self.assertIn(outsider.post(f'/api/{place}', full, format='json').status_code, (401, 403))
+        self.send(self.staff_api, place, {'work_type': 'x'}, 400)
+        self.assertFalse(JobPlacement.objects.exists())
+        self.send(self.staff_api, place, full)
+        self.send(self.staff_api, place, full, 409)
+        row = JobPlacement.objects.get()
+        self.assertEqual((row.client, row.employer, row.work_type, row.job_title, row.hourly_rate, row.start_date),
+                         (self.person, 'Bayline', 'full_time', form.job_title, form.hourly_wage, form.start_date))
+        self.assertTrue(self.send(self.staff_api, 'staff/profiles/', method='get')['hire_forms'][0]['recorded'])
+        shown = self.send(self.staff_api, f'staff/clients/{self.person.pk}/hiring/', method='get')
+        self.assertEqual(shown['contacts'][0]['hire_form'], 'recorded')
+        self.send(self.staff_api, 'staff/hire-forms/999999/placement/', full, 404)
+
     def test_hire_form_checks_every_answer(self):
         api, url = self.hire()
         for wrong in (

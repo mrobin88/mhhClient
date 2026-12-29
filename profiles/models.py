@@ -312,6 +312,9 @@ class HireForm(models.Model):
     provider_signed_at = models.DateTimeField(null=True, blank=True)
     provider_user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    placement = models.OneToOneField(
+        'clients.JobPlacement', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='The placement staff confirmed from this form.')
 
     class Meta:
         ordering = ['-signed_at']
