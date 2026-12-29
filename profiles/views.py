@@ -893,3 +893,22 @@ def staff_credentials(request, pk):
         'listed': bool(profile and profile.is_listed),
         'has_profile': profile is not None,
     })
+
+
+@for_staff(['GET'])
+def staff_client_hiring(request, pk):
+    """Everything between this client and employers. Staff only: an employer never sees the others."""
+    if not Client.objects.filter(pk=pk).exists():
+        return error('Client not found.', 404)
+    profile = WorkProfile.objects.filter(client_id=pk, status='hired').first()
+    contacts = Contact.objects.filter(client_id=pk).select_related('employer', 'job', 'hire_form').annotate(
+        message_count=Count('messages')).order_by('-created_at')
+    return Response({
+        'statuses': Contact.STATUSES,
+        'hired_at': profile and profile.hired_at,
+        'proof_at': profile and profile.proof_at,
+        'contacts': [{
+            **contact_data(c), 'company': c.employer.company, 'message_count': c.message_count,
+            'hire_form': ('done' if c.hire_form.provider_signed_at else 'signed') if hasattr(c, 'hire_form') else '',
+        } for c in contacts],
+    })

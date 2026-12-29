@@ -493,3 +493,17 @@ class ProfileTests(TestCase):
         _, api = self.employer()
         with self.assertLogs('profiles.alerts', 'ERROR'):
             self.send(api, 'employers/events/', {'kind': 'fair', 'date': '2099-03-05', 'need': '6 guards'}, 201)
+
+    def test_hiring_activity_is_for_staff_only(self):
+        api, _ = self.hire()
+        _, other = self.employer('other@example.org')
+        self.send(other, 'employers/contact/', {'slug': WorkProfile.objects.get().slug, 'message': 'Free Friday?'}, 201)
+        url = f'staff/clients/{self.person.pk}/hiring/'
+        rows = self.send(self.staff_api, url, method='get')['contacts']
+        self.assertEqual({(row['source'], row['about']) for row in rows}, {('applied', 'Guard'), ('employer', 'Free Friday?')})
+        for outsider in (api, other, self.client_api, APIClient()):
+            self.assertIn(outsider.get(f'/api/{url}').status_code, (401, 403))
+        # Each employer sees one contact: their own.
+        for employer in (api, other):
+            self.assertEqual(len(self.send(employer, 'employers/home/', method='get')['contacts']), 1)
+        self.send(self.staff_api, 'staff/clients/999999/hiring/', expect=404, method='get')

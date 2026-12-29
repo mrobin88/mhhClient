@@ -6,7 +6,7 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 | --- | --- | --- |
 | Client | `/profiles/` | Phone number and the PIN from the **Career Climb** box on their client page |
 | Employer | `/profiles/`, the same sign-in page, then their own site | Email and password, after an admin approves them and marks the fee paid |
-| Staff | Staff app: **Jobs and employers**, and **Verified certificates** on each client page | Their usual staff login |
+| Staff | Staff app: **Jobs and employers**, and **Verified certificates** and **Hiring activity** on each client page | Their usual staff login |
 
 ## Rules the server enforces
 
@@ -14,6 +14,7 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 - Nobody is listed until they agree. A listing ends after 3 weeks unless they say they are still looking.
 - "Verified by MHH" means a staff member checked the certificate. Uploads and class attendance are shown to staff as evidence, but never count by themselves. Expired ones are hidden.
 - Employers are not Django users, so they can never sign in to anything meant for staff. Keep it that way.
+- An employer sees only their own applicants and messages. **Hiring activity**, which lists every employer a client dealt with, is for staff only.
 - Turning off an employer's access works right away and hides their jobs.
 - Resumes are private until the client turns on sharing, and are never on the public link. Uploading one replaces the resume on their MHH client record.
 - Photos are shrunk to a small square and saved again, which drops the location phones hide in them.

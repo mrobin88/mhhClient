@@ -35,4 +35,5 @@ urlpatterns = [
     path('staff/profiles/employers/<int:pk>/', views.staff_employer),
     path('staff/profiles/events/<int:pk>/', views.staff_event),
     path('staff/clients/<int:pk>/credentials/', views.staff_credentials),
+    path('staff/clients/<int:pk>/hiring/', views.staff_client_hiring),
 ]
