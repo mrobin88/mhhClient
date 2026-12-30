@@ -70,8 +70,8 @@
 
         <section class="panel">
           <h2>My certificates</h2>
-          <CredentialList :credentials="page.credentials" />
-          <p class="note">{{ page.credentials.length ? 'Missing one?' : 'None yet.' }} Bring the certificate to MHH staff and they’ll add it.</p>
+          <CredentialList :credentials="page.credentials" @download="downloadCertificate" />
+          <p class="note">{{ page.credentials.length ? 'Missing one?' : 'None yet.' }} Bring the certificate to MHH staff and they’ll add it, so you can download it here. Employers see its name, not the file.</p>
         </section>
 
         <section v-if="page.profile.status === 'open'" class="panel">
@@ -162,6 +162,12 @@ const downloadResume = () =>
   attempt(async () => {
     const { blob, name } = await client.file('profiles/me/resume/')
     save(blob, `my-${name}`)
+  })
+
+const downloadCertificate = (row: { id: number }) =>
+  attempt(async () => {
+    const { blob, name } = await client.file(`profiles/me/credentials/${row.id}/file/`)
+    save(blob, name)
   })
 
 function talk(row: Contact) {

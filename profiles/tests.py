@@ -171,6 +171,45 @@ class ProfileTests(TestCase):
         Credential.objects.update(expires_on=timezone.localdate() - timedelta(days=1))
         self.assertEqual(self.send(api, 'employers/home/', method='get')['people'][0]['credentials'], [])
 
+    def test_client_downloads_their_own_certificates(self):
+        self.make_profile()
+        url = f'/api/staff/clients/{self.person.pk}/credentials/'
+        with TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
+            for name in ('Guard Card', 'OSHA 10'):
+                file = SimpleUploadedFile('scan.pdf', f'%PDF-1.4 {name}'.encode(), 'application/pdf')
+                self.assertEqual(self.staff_api.post(url, {'name': name, 'file': file}).status_code, 200)
+            bad = SimpleUploadedFile('page.html', b'<script>', 'text/html')
+            self.assertEqual(self.staff_api.post(url, {'name': 'Bad', 'file': bad}).status_code, 400)
+            self.assertEqual(Document.objects.filter(doc_type='certificate').count(), 2)  # neither replaced the other
+            self.send(self.staff_api, url.removeprefix('/api/'), {'name': 'Guard Card', 'issuer': 'BSIS'})  # keeps its file
+            rows = self.send(self.client_api, 'profiles/me/', method='get')['credentials']
+            self.assertEqual([(row['name'], row['has_file']) for row in rows], [('Guard Card', True), ('OSHA 10', True)])
+            path = f"/api/profiles/me/credentials/{rows[0]['id']}/file/"
+            response = self.client_api.get(path)
+            self.assertEqual(response.content, b'%PDF-1.4 Guard Card')
+            self.assertEqual(response['Content-Disposition'], 'attachment; filename="guard-card.pdf"')
+
+            other = Client.objects.create(first_name='Other', last_name='Person', phone='4155550102', gender='F')
+            pin = ClimbAccount(client=other).new_pin()
+            token = self.send(APIClient(), 'climb/login/', {'phone': other.phone, 'pin': pin})['token']
+            stranger = APIClient()
+            stranger.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+            self.assertEqual(stranger.get(path).status_code, 404)
+            _, employer = self.employer()
+            self.assertEqual(employer.get(path).status_code, 401)
+            seen = self.send(employer, 'employers/home/', method='get')['people'][0]['credentials'][0]
+            self.assertNotIn('has_file', seen)
+
+    def test_staff_can_attach_a_certificate_already_on_file(self):
+        url = f'staff/clients/{self.person.pk}/credentials/'
+        row = Document.objects.create(client=self.person, title='Scan 1', doc_type='certificate', uploaded_by='x')
+        private = Document.objects.create(client=self.person, title='ID', doc_type='id', uploaded_by='x')
+        self.assertEqual(self.send(self.staff_api, url, method='get')['evidence'][0]['document'], row.pk)
+        for wrong in (str(private.pk), 'x', '999999'):
+            self.send(self.staff_api, url, {'name': 'Guard Card', 'document': wrong}, 400)
+        data = self.send(self.staff_api, url, {'name': 'Guard Card', 'document': str(row.pk)})
+        self.assertEqual((Credential.objects.get().document, data['evidence']), (row, []))
+
     def test_hired_then_proof_reaches_staff(self):
         self.make_profile()
 
@@ -602,6 +641,21 @@ class ProfileTests(TestCase):
         with override_settings(AZURE_COMMUNICATION_CONNECTION_STRING=''):
             self.send(APIClient(), 'profiles/pin/code/', {'phone': '4155550101'}, 503)
         self.send(APIClient(), 'profiles/pin/code/', {'phone': ''}, 400)
+
+    def test_my_card_shows_only_their_own_visits(self):
+        other = Client.objects.create(first_name='Other', last_name='Person', phone='4155550102', gender='F')
+        self.person.visits.create(visit_date=timezone.localdate())
+        other.visits.create(visit_date=timezone.localdate())
+        other.visits.create(visit_date=date(2026, 1, 5))
+        visits = self.send(self.client_api, 'profiles/me/card/', method='get')['visits']
+        self.assertEqual((visits['total'], visits['months'][0]['count']), (1, 1))
+
+    def test_employers_never_see_visits(self):
+        self.person.visits.create(visit_date=timezone.localdate())
+        slug = self.make_profile()['profile']['slug']
+        _, api = self.employer()
+        self.assertNotIn('visits', self.send(api, f'profiles/card/{slug}/', method='get'))
+        self.send(api, 'profiles/me/card/', expect=401, method='get')
 
     def test_their_card_has_a_link_to_their_profile(self):
         with override_settings(DEBUG=False):

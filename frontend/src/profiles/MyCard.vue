@@ -21,10 +21,14 @@
           </div>
           <p v-if="card.preview && !(apple && google)" class="note">Preview only. MHH is still waiting on Apple and Google.</p>
         </section>
+        <section v-if="card.visits" class="panel">
+          <h2>My visits</h2>
+          <VisitCounts :visits="card.visits" />
+        </section>
         <section class="panel">
           <h2>Sharing it</h2>
           <p>The back has a code for your work profile. Show an employer the back, or send them your link.</p>
-          <p class="note">Keep the front to yourself. Anyone with a picture of that barcode can check in as you.</p>
+          <p class="note">Keep the front to yourself. Anyone with a picture of that barcode can check in as you and see your visit counts.</p>
         </section>
       </div>
     </div>
@@ -58,10 +62,11 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { getApiUrl } from '../config/api'
 import ClientCard from '../shared/ClientCard.vue'
 import ClientCardBack from '../shared/ClientCardBack.vue'
+import VisitCounts, { type Visits } from '../shared/VisitCounts.vue'
 import { door } from './api'
 import { useTask } from './useTask'
 
-interface Card { name: string; code: string; apple: boolean; google_url: string; preview: boolean }
+interface Card { name: string; code: string; apple: boolean; google_url: string; preview: boolean; visits?: Visits }
 
 const props = defineProps<{ link: string }>()
 const emit = defineEmits<{ signedOut: [] }>()

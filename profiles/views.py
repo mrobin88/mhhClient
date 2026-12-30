@@ -15,14 +15,16 @@ from django.db.models import Count, Exists, OuterRef
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django.utils.text import slugify
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from barcodes.models import ClientBarcode
-from barcodes.views import card_data
 from barcodes.texts import run_in_background
+from barcodes.views import card_data
+from barcodes.visits import visit_summary
 from barcodes.wallet import profile_link
 from careerclimb.models import ClimbSession
 from careerclimb.views import _session as client_session
@@ -202,20 +204,22 @@ def resume_file(client):
 
 def resume_response(client):
     file = resume_file(client)
-    if not file:
-        return error('There is no resume yet.', 404)
+    return file_response(file, 'resume') if file else error('There is no resume yet.', 404)
+
+
+def file_response(file, name):
     try:
         with file.open('rb') as handle:
             data = handle.read()
     except Exception:
-        logger.exception('Could not open a resume for client %s', client.pk)
-        return error('We could not open that resume. Ask MHH staff for help.', 404)
+        logger.exception('Could not open %s', file.name)
+        return error('We could not open that file. Ask MHH staff for help.', 404)
     suffix = Path(file.name).suffix.lower()
     # Only say it is something a browser will open if the file really starts that way.
     kinds = [(b'%PDF', 'application/pdf'), (b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG', 'image/png')]
     kind = next((kind for start, kind in kinds if data.startswith(start)), 'application/octet-stream')
     response = HttpResponse(data, content_type=kind)
-    response['Content-Disposition'] = f'attachment; filename="resume{suffix if suffix.isascii() else ""}"'
+    response['Content-Disposition'] = f'attachment; filename="{name}{suffix if suffix.isascii() else ""}"'
     response['Cache-Control'] = 'no-store'
     # Lets the page read the file name when the API is on another address.
     response['Access-Control-Expose-Headers'] = 'Content-Disposition'
@@ -319,7 +323,10 @@ def my_page(client):
         },
         'suggested': None if profile else suggestions(client),
         'has_resume': bool(file),
-        'credentials': [credential_data(row) for row in Credential.current().filter(client=client)],
+        'credentials': [
+            # Only the client is told there is a file. Employers see the name, not the certificate.
+            {**credential_data(row), 'has_file': bool(row.document_id)}
+            for row in Credential.current().filter(client=client)],
         'jobs': [
             {**job_data(job), 'applied': job.pk in applied}
             for job in Job.objects.filter(is_open=True, employer__status='active').select_related('employer')[:200]
@@ -391,7 +398,16 @@ def my_card(request, client):
         **card_data({'name': f'{client.first_name} {client.last_name}', 'code': barcode.code, 'link': profile_link(slug)}),
         # Pretend wallet buttons are for demos. Real clients only get buttons that work.
         'preview': settings.DEBUG,
+        'visits': visit_summary(client.pk),
     })
+
+
+@for_client(['GET'])
+def my_credential_file(request, client, pk):
+    row = client.credentials.select_related('document').filter(pk=pk).first()
+    if not row or not row.document or not row.document.file:
+        return error('There is no file for that certificate. Ask MHH staff to add it.', 404)
+    return file_response(row.document.file, slugify(row.name) or 'certificate')
 
 
 @for_client(['GET', 'POST'])
@@ -913,12 +929,20 @@ def evidence(client):
         if e.session.template.category not in ('orientation', 'guard_orientation', 'resume_workshop')
     ]
     rows += [
-        {'name': d.title[:100], 'why': f'Certificate uploaded on {d.created_at:%b %-d, %Y}'}
-        for d in client.documents.filter(doc_type='certificate')
+        {'name': d.title[:100], 'why': f'Certificate uploaded on {d.created_at:%b %-d, %Y}', 'document': d.pk}
+        for d in client.documents.filter(doc_type='certificate', credentials=None)
     ]
     if client.citybuild_stage == Client.CITYBUILD_STAGE_COMPLETED:
         rows.append({'name': 'City Build Academy', 'why': 'Marked completed in City Build'})
     return rows
+
+
+def save_certificate(client, name, upload, staff):
+    """Always a new document. The shared upload helper would replace their last certificate with this one."""
+    suffix = Path(upload.name).suffix.lower() or '.jpg'
+    upload.name = f'clients/{client.pk}/certificate/{secrets.token_hex(16)}{suffix}'
+    return Document.objects.create(
+        client=client, doc_type='certificate', title=name, file=upload, uploaded_by=staff[:100])
 
 
 @for_staff(['GET', 'POST', 'DELETE'])
@@ -936,8 +960,22 @@ def staff_credentials(request, pk):
             expires_on = None
         if expires and not expires_on:
             return error('Check the expiration date.')
-        Credential.objects.update_or_create(client=client, name=name, defaults={
-            'issuer': text(request, 'issuer', 100), 'expires_on': expires_on, 'verified_by': request.user})
+        values = {'issuer': text(request, 'issuer', 100), 'expires_on': expires_on, 'verified_by': request.user}
+        upload, on_file = request.FILES.get('file'), text(request, 'document', 12)
+        if upload:
+            problem = bad_upload(upload)
+            if problem:
+                return error(problem)
+        elif on_file:
+            values['document'] = client.documents.filter(
+                doc_type='certificate', pk=int(on_file) if on_file.isdecimal() else 0).first()
+            if not values['document']:
+                return error('That file is no longer there. Refresh the page and try again.')
+        with transaction.atomic():
+            if upload:
+                values['document'] = save_certificate(client, name, upload, staff_display_name(request.user))
+            # With no new file, the one already attached stays.
+            Credential.objects.update_or_create(client=client, name=name, defaults=values)
     if request.method == 'DELETE':
         row = request.query_params.get('id', '')
         if not row.isdigit() or not client.credentials.filter(pk=row).delete()[0]:
@@ -948,6 +986,7 @@ def staff_credentials(request, pk):
     return Response({
         'credentials': [{
             **credential_data(row),
+            'has_file': bool(row.document_id),
             'verified_by': str(row.verified_by or ''),
             'verified_at': row.verified_at,
             'expired': bool(row.expires_on and row.expires_on < timezone.localdate()),

@@ -1,7 +1,7 @@
 import { getApiUrl } from '../config/api'
 import type { Hours } from './hours'
 
-export interface Credential { id: number; name: string; issuer: string; expires_on: string | null }
+export interface Credential { id: number; name: string; issuer: string; expires_on: string | null; has_file?: boolean }
 export interface Experience { title: string; company: string; start: string; end: string; details: string }
 export interface Education { school: string; study: string; year: string }
 export interface Job {

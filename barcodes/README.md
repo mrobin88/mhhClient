@@ -29,6 +29,7 @@ Each day a client checks in, by scan or by phone number, is saved in its own sma
 - Clients see their total and the last 6 months on their card page. Staff see the same in the **Visits** box on the client's page.
 - Checking in twice in one day is one visit. Class attendance and staff-written notes are not counted.
 - The first migration run counts past check-ins, using only who and when from the old check-in notes.
+- **My card** at `/profiles/` shows the same counts, behind the client's phone number and PIN.
 - The card link has no login, so it shows monthly counts and never exact dates.
 
 ## The card on a client's phone

@@ -13,6 +13,7 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 - Employers see a first name, last initial and the profile. Full name, phone and email appear only after the client applies or presses **Share**.
 - Nobody is listed until they agree. A listing ends after 3 weeks unless they say they are still looking.
 - "Verified by MHH" means a staff member checked the certificate. Uploads and class attendance are shown to staff as evidence, but never count by themselves. Expired ones are hidden.
+- Staff can attach the certificate itself when they verify it, or use one already in Documents. The client can download it under **My certificates**. Employers see only the name, who issued it and the date, never the file, because certificates can show a home address or license number.
 - Employers are not Django users, so they can never sign in to anything meant for staff. Keep it that way.
 - An employer sees only their own applicants and messages. **Hiring activity**, which lists every employer a client dealt with, is for staff only.
 - Turning off an employer's access works right away and hides their jobs.
@@ -37,6 +38,8 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 **My card** shows the client their MHH ID card. The back has a QR code and link to their work profile, which only opens while they are open to work. Staff print both sides from the **ID card** box, and the wallet cards carry the same link.
 
 The Apple and Google Wallet buttons turn on when their settings are filled in (see `barcodes/README.md`). Until then, a labeled preview shows when `DEBUG=true`, and nothing shows on the live site.
+
+It also shows **My visits**: their total check-ins and a count for each of the last 6 months. Employers never see this. The counts come from `barcodes/visits.py`, not case notes.
 
 ## Messages
 

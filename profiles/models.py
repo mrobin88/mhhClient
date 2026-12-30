@@ -81,6 +81,9 @@ class Credential(models.Model):
     name = models.CharField(max_length=100)
     issuer = models.CharField(max_length=100, blank=True)
     expires_on = models.DateField(null=True, blank=True)
+    document = models.ForeignKey(
+        'clients.Document', on_delete=models.SET_NULL, null=True, blank=True, related_name='credentials',
+        help_text='The certificate itself. Only staff and the client can open it.')
     verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
     verified_at = models.DateTimeField(auto_now_add=True)
 
