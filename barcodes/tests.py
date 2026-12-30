@@ -107,9 +107,10 @@ class CheckInTextTests(TestCase):
             return self.kiosk.post(SCAN_URL, {'code': (person or self.person).barcode.code}, format='json')
 
     def reply(self, message, phone='+14155550101'):
-        response = self.kiosk.post(
-            '/api/sms/inbound/?token=secret', {'from': phone, 'message': message}, format='json',
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.kiosk.post(
+                '/api/sms/inbound/?token=secret', {'from': phone, 'message': message}, format='json',
+            )
         self.assertEqual(response.status_code, 200)
 
     def works(self, sms):
@@ -133,6 +134,35 @@ class CheckInTextTests(TestCase):
             CaseNote.objects.get().content,
             'Checked in by scanning their barcode.\nWhy they came in (by text): Resume help',
         )
+
+    def test_first_answer_gets_one_confirmation_with_the_jobs_link(self, sms, _background):
+        send = self.works(sms)
+        self.scan()
+        self.reply('Resume help')
+        self.reply('Thanks!')
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_args.kwargs['to'], ['+14155550101'])
+        self.assertEqual(
+            send.call_args.kwargs['message'],
+            "Thanks, Test! You're in line, and staff will be with you soon.\n"
+            'While you wait, browse jobs and programs:\nhttps://missionhiringhall.org/jobseekers/\n'
+            'No need to reply. Reply STOP to opt out.',
+        )
+
+    def test_no_confirmation_after_stop_or_without_a_scan(self, sms, _background):
+        send = self.works(sms)
+        self.reply('Hello')
+        send.assert_not_called()
+        self.scan()
+        self.reply('STOP')
+        send.assert_called_once()
+
+    def test_answer_is_saved_when_the_confirmation_fails(self, sms, _background):
+        self.works(sms)
+        self.scan()
+        sms.side_effect = RuntimeError('down')
+        self.reply('Class')
+        self.assertIn('Class', CaseNote.objects.get().content)
 
     def test_shared_phone_puts_the_reply_on_whoever_scanned(self, sms, _background):
         self.works(sms)
