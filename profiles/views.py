@@ -22,7 +22,9 @@ from rest_framework.throttling import AnonRateThrottle
 
 from barcodes.models import ClientBarcode
 from barcodes.views import card_data
+from barcodes.texts import run_in_background
 from barcodes.wallet import profile_link
+from careerclimb.models import ClimbSession
 from careerclimb.views import _session as client_session
 from clients.document_upload_service import (
     IMAGE_OR_DOCUMENT_EXTENSIONS, save_client_document, validate_self_upload,
@@ -36,7 +38,7 @@ from .models import (
     LISTING_TIME, Contact, Credential, Employer, EmployerSession, EventRequest, HireForm, Job, Message,
     WorkProfile,
 )
-from . import alerts
+from . import alerts, pins
 from .from_record import suggestions
 from .profile_forms import read_job, read_photo, read_profile
 
@@ -484,6 +486,26 @@ def public_photo(request, slug):
 
 
 # --- Employers ---
+
+@public(['POST'], SignInThrottle)
+def send_pin_code(request):
+    """Same answer for every number, so this cannot be used to look up who is a client."""
+    phone = text(request, 'phone', 30)
+    if not pins.is_phone(phone):
+        return error('Enter your phone number.')
+    if not pins.texting_ready():
+        return error('We cannot send texts right now. Ask the front desk for a new PIN.', 503)
+    run_in_background(pins.send_codes, phone)
+    return Response({'detail': 'If that number has an MHH PIN, we texted it a code.'})
+
+
+@public(['POST'], SignInThrottle)
+def reset_pin(request):
+    account, pin = pins.use_code(text(request, 'phone', 30), text(request, 'code', 10))
+    if not account:
+        return error('That code is wrong or too old. Try again, or get a new code.')
+    return Response({'pin': pin, 'token': ClimbSession.start(account)})
+
 
 @public(['POST'], AccessRequestThrottle)
 def request_access(request):

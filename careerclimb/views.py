@@ -26,7 +26,7 @@ class ClimbLoginThrottle(AnonRateThrottle):
     rate = '60/min'
 
 
-def _accounts_for_phone(phone):
+def accounts_for_phone(phone):
     """Families share phones, so one number can match several people."""
     digits = normalize_login_phone(phone)
     if len(digits) < 7:
@@ -35,6 +35,15 @@ def _accounts_for_phone(phone):
         account for account in ClimbAccount.objects.select_related('client')
         if normalize_login_phone(account.client.phone) == digits
     ]
+
+
+def new_pin_for(account):
+    """A new PIN that nobody else on the same phone number has."""
+    others = [other for other in accounts_for_phone(account.client.phone) if other.pk != account.pk]
+    pin = account.new_pin()
+    while any(other.check_pin(pin) for other in others):
+        pin = account.new_pin()
+    return pin
 
 
 def _session(request):
@@ -52,7 +61,7 @@ def _session(request):
 @throttle_classes([ClimbLoginThrottle])
 def climb_login(request):
     pin = phone_digits(request.data.get('pin'))
-    accounts = _accounts_for_phone(request.data.get('phone'))
+    accounts = accounts_for_phone(request.data.get('phone'))
     unlocked = [account for account in accounts if not account.is_locked]
     if accounts and not unlocked:
         return Response(
@@ -132,10 +141,7 @@ def staff_client_climb(request, pk):
             )
         if account is None:
             account, _ = ClimbAccount.objects.get_or_create(client=client)
-        others = [other for other in _accounts_for_phone(client.phone) if other.pk != account.pk]
-        pin = account.new_pin()
-        while any(other.check_pin(pin) for other in others):
-            pin = account.new_pin()
+        pin = new_pin_for(account)
     return Response({
         'has_pin': account is not None,
         'pin': pin,

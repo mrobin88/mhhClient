@@ -2,7 +2,7 @@
   <main v-if="slug" class="plain"><PublicProfile :key="slug" :slug="slug" /></main>
   <ClientSite v-else-if="role === 'client'" :screen="hash" @signed-out="leave" />
   <EmployerSite v-else-if="role === 'employer'" :screen="hash" @signed-out="leave" />
-  <SignIn v-else :joining="hash === 'join'" :notice="notice" @signed-in="enter" />
+  <SignIn v-else :joining="hash === 'join'" :forgot="hash === 'pin'" :notice="notice" @signed-in="enter" />
 </template>
 
 <script setup lang="ts">

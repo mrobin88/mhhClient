@@ -1,14 +1,15 @@
 <template>
   <main class="plain">
     <img class="logo" src="/mhh-logo-dark.png" alt="Mission Hiring Hall" />
-    <form v-if="!joining" class="panel form narrow" @submit.prevent="signIn">
+    <ForgotPin v-if="forgot" @signed-in="emit('signedIn', 'client')" />
+    <form v-else-if="!joining" class="panel form narrow" @submit.prevent="signIn">
       <h1>Sign in</h1>
       <p v-if="notice && !problem" class="note" role="status">{{ notice }}</p>
       <label>Phone number or email<input v-model="who" type="text" autocomplete="username" autocapitalize="none" required /></label>
       <label>PIN or password<input v-model="secret" type="password" autocomplete="current-password" required /></label>
       <p v-if="problem" class="err" role="alert">{{ problem }}</p>
       <button class="btn main wide" :disabled="busy">Sign in</button>
-      <p class="note"><strong>Looking for work?</strong> Use your phone number and your 6-number MHH PIN. No PIN? Ask at the front desk.</p>
+      <p class="note"><strong>Looking for work?</strong> Use your phone number and your 6-number MHH PIN. <a href="#pin">Forgot your PIN?</a> No PIN yet? Ask at the front desk.</p>
       <p class="note"><strong>Hiring?</strong> Use your work email and password. New here? <a href="#join">Ask for access</a>.</p>
     </form>
 
@@ -36,9 +37,10 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { door, type Role } from './api'
+import ForgotPin from './ForgotPin.vue'
 import { useTask } from './useTask'
 
-defineProps<{ joining: boolean; notice: string }>()
+defineProps<{ joining: boolean; forgot: boolean; notice: string }>()
 const emit = defineEmits<{ signedIn: [role: Role] }>()
 const { busy, problem, done, attempt } = useTask(() => {})
 const who = ref('')

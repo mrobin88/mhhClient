@@ -13,6 +13,8 @@ urlpatterns = [
     path('profiles/me/apply/', views.apply),
     path('profiles/me/share/', views.share),
     path('profiles/me/contacts/<int:pk>/messages/', views.my_conversation),
+    path('profiles/pin/code/', views.send_pin_code),
+    path('profiles/pin/reset/', views.reset_pin),
     path('profiles/card/<str:slug>/', views.public_card),
     path('profiles/card/<str:slug>/photo/', views.public_photo),
     path('employers/request/', views.request_access),

@@ -321,3 +321,17 @@ class HireForm(models.Model):
 
     def __str__(self):
         return f'Hire form {self.pk}'
+
+
+class PinReset(models.Model):
+    """The latest code texted to a client who forgot their MHH PIN. Only the hash is kept."""
+    account = models.OneToOneField('careerclimb.ClimbAccount', on_delete=models.CASCADE, related_name='pin_reset')
+    code_hash = models.CharField(max_length=128, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    day_started = models.DateTimeField(default=timezone.now)
+    codes_sent = models.PositiveSmallIntegerField(default=0)
+
+    def __str__(self):
+        return f'PIN reset {self.pk}'

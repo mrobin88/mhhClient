@@ -2,6 +2,7 @@ import base64
 import io
 from datetime import date, timedelta
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -15,8 +16,9 @@ from rest_framework.test import APIClient
 
 from careerclimb.models import ClimbAccount
 from clients.models import Client, Document, JobPlacement
+from clients.models_extensions import ClientTextMessage
 
-from .models import Contact, Credential, Employer, HireForm, Message, WorkProfile
+from .models import Contact, Credential, Employer, HireForm, Message, PinReset, WorkProfile
 from .views import short_name
 
 PASSWORD = 'a long password'
@@ -528,6 +530,78 @@ class ProfileTests(TestCase):
         for employer in (api, other):
             self.assertEqual(len(self.send(employer, 'employers/home/', method='get')['contacts']), 1)
         self.send(self.staff_api, 'staff/clients/999999/hiring/', expect=404, method='get')
+
+    def pin_code(self, phone='(415) 555-0101'):
+        """Ask for a code and return what was texted."""
+        with override_settings(AZURE_COMMUNICATION_CONNECTION_STRING='x', AZURE_COMMUNICATION_SMS_FROM='+15555550100'), \
+                patch('profiles.views.run_in_background', side_effect=lambda job, *args: job(*args)), \
+                patch('profiles.pins.send_phone_text_message', return_value=(True, '')) as texts:
+            detail = self.send(APIClient(), 'profiles/pin/code/', {'phone': phone})['detail']
+        return detail, [call.args for call in texts.call_args_list]
+
+    def login(self, pin, expect=200):
+        return self.send(APIClient(), 'climb/login/', {'phone': '4155550101', 'pin': pin}, expect)
+
+    def test_client_resets_their_pin_by_text(self):
+        _, [(phone, message)] = self.pin_code()
+        self.assertEqual(phone, self.person.phone)
+        self.assertIn("Marcus's MHH PIN", message)
+        body = {'phone': '4155550101', 'code': message[:6]}
+        result = self.send(APIClient(), 'profiles/pin/reset/', body)
+        self.assertRegex(result['pin'], r'^\d{6}$')
+        self.login(result['pin'])
+        self.login(self.pin, 400)
+        self.send(self.client_api, 'profiles/me/', expect=401, method='get')  # signed out by the reset
+        fresh = APIClient()
+        fresh.credentials(HTTP_AUTHORIZATION=f"Token {result['token']}")
+        self.send(fresh, 'profiles/me/', method='get')
+        self.send(APIClient(), 'profiles/pin/reset/', body, 400)  # works once
+        self.assertFalse(ClientTextMessage.objects.exists())
+
+    def test_reset_never_says_who_is_a_client(self):
+        known, sent = self.pin_code()
+        unknown, none = self.pin_code('4155559999')
+        self.assertEqual((known, len(sent), none), (unknown, 1, []))
+        self.person.sms = False
+        self.person.save()
+        PinReset.objects.all().delete()
+        self.assertEqual(self.pin_code(), (known, []))
+
+    def test_reset_code_expires_and_stops_after_five_wrong_tries(self):
+        _, [(_, message)] = self.pin_code()
+        code = message[:6]
+        wrong = '000000' if code != '000000' else '000001'
+        PinReset.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.send(APIClient(), 'profiles/pin/reset/', {'phone': '4155550101', 'code': code}, 400)
+        PinReset.objects.update(expires_at=timezone.now() + timedelta(minutes=5))
+        for _ in range(5):
+            self.send(APIClient(), 'profiles/pin/reset/', {'phone': '4155550101', 'code': wrong}, 400)
+        self.send(APIClient(), 'profiles/pin/reset/', {'phone': '4155550101', 'code': code}, 400)
+        self.login(self.pin)  # the old PIN was never touched
+
+    def test_reset_texts_are_limited(self):
+        self.assertEqual(len(self.pin_code()[1]), 1)
+        self.assertEqual(len(self.pin_code()[1]), 0)
+        for expected in (1, 1, 1, 1, 0):
+            PinReset.objects.update(sent_at=timezone.now() - timedelta(minutes=2))
+            self.assertEqual(len(self.pin_code()[1]), expected)
+        PinReset.objects.update(sent_at=timezone.now() - timedelta(days=2), day_started=timezone.now() - timedelta(days=2))
+        self.assertEqual(len(self.pin_code()[1]), 1)
+
+    def test_shared_phone_resets_only_the_person_named_in_the_text(self):
+        sister = Client.objects.create(first_name='Ana', last_name='Tester', phone='415-555-0101', gender='F')
+        sister_pin = ClimbAccount(client=sister).new_pin()
+        _, sent = self.pin_code()
+        self.assertEqual(len(sent), 2)
+        message = next(message for _, message in sent if "Marcus's" in message)
+        self.send(APIClient(), 'profiles/pin/reset/', {'phone': '4155550101', 'code': message[:6]})
+        self.login(sister_pin)
+        self.login(self.pin, 400)
+
+    def test_reset_says_so_when_texting_is_off(self):
+        with override_settings(AZURE_COMMUNICATION_CONNECTION_STRING=''):
+            self.send(APIClient(), 'profiles/pin/code/', {'phone': '4155550101'}, 503)
+        self.send(APIClient(), 'profiles/pin/code/', {'phone': ''}, 400)
 
     def test_their_card_has_a_link_to_their_profile(self):
         with override_settings(DEBUG=False):

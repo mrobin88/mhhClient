@@ -4,7 +4,7 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 
 | Who | Where | Signs in with |
 | --- | --- | --- |
-| Client | `/profiles/` | Phone number and the PIN from the **Career Climb** box on their client page |
+| Client | `/profiles/` | Phone number and their MHH PIN |
 | Employer | `/profiles/`, the same sign-in page, then their own site | Email and password, after an admin approves them and marks the fee paid |
 | Staff | Staff app: **Jobs and employers**, and **Verified certificates** and **Hiring activity** on each client page | Their usual staff login |
 
@@ -23,6 +23,14 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 - A job post saves its pay, area, days and hours in separate boxes so clients can filter by them. `Job.hourly` turns yearly pay into hourly. The list of areas is `Job.AREAS`.
 - Employers search people, and clients search jobs, in plain words, including days, times and pay. It is in `frontend/src/profiles/search.ts`.
 - Proof of employment is saved to the client's Documents.
+
+## The MHH PIN
+
+- Staff make the first one on the client's page and it is shown once. It is a random 6-digit number, and it works here and in Career Climb.
+- A client who forgets it presses **Forgot your PIN?**, gets a code by text, and sees a new PIN on the screen. The old one stops working and they are signed out everywhere else.
+- A code works once, for 10 minutes and 5 tries. Someone can get 5 codes a day, a minute apart. People on a shared phone each get their own code with their name on it.
+- It needs the Azure texting settings. Without them, or if the client turned off texts, staff make the new PIN.
+- Whoever has the phone can reset the PIN, so staff should update a client's phone number when it changes.
 
 ## The ID card
 
@@ -61,7 +69,7 @@ They use the site's existing email settings. If email is not set up, as on a lap
 
 1. Set up the project as the main README says, then run `python manage.py migrate`. Use `DEBUG=true`.
 2. Start it with `./start-dev.sh` and open `/profiles/`.
-3. In the staff app, open a client and make a PIN in the **Career Climb** box. Sign in at `/profiles/` with their phone number and PIN.
+3. In the staff app, open a client and make a PIN in the **MHH PIN and Career Climb** box. Sign in at `/profiles/` with their phone number and PIN.
 4. For an employer, press **Ask for access** at `/profiles/`. Then, as an admin, approve them and mark the fee as paid under **Jobs and employers**.
 
 Run the tests with `python manage.py test profiles`.
