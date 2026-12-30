@@ -18,6 +18,7 @@ from clients.staff_auth import StaffSessionAuthentication
 from . import texts, wallet
 from .codes import clean_code
 from .models import ClientBarcode
+from .visits import record_visit, visit_summary
 
 logger = logging.getLogger('clients')
 
@@ -72,6 +73,7 @@ def barcode_check_in(request):
                 content=SCAN_NOTE,
                 note_date=timezone.localdate(),
             )
+            record_visit(client.pk)
         if texted:
             transaction.on_commit(
                 lambda: texts.run_in_background(texts.ask_reason, client.pk, note.pk)
@@ -85,8 +87,8 @@ def barcode_check_in(request):
 def _card(code):
     code = clean_code(code)
     row = ClientBarcode.objects.filter(code=code).values_list(
-        'client__first_name', 'client__last_name').first() if code else None
-    return {'code': code, 'name': ' '.join(row)} if row else None
+        'client_id', 'client__first_name', 'client__last_name').first() if code else None
+    return {'client_id': row[0], 'code': code, 'name': ' '.join(row[1:])} if row else None
 
 
 CARD_NOT_FOUND = {'detail': 'We could not find this card. Ask staff to send you a new link.'}
@@ -112,6 +114,7 @@ def card(request):
         'code': found['code'],
         'apple': wallet.apple_ready(),
         'google_url': google_url,
+        'visits': visit_summary(found['client_id']),
     })
 
 
@@ -157,3 +160,14 @@ def staff_client_barcode(request, pk):
     if not sent:
         return Response({'error': detail}, status=status.HTTP_400_BAD_REQUEST)
     return Response({'detail': detail})
+
+
+@api_view(['GET'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_client_visits(request, pk):
+    if not request.user.is_staff:
+        return Response({'error': 'Staff access required.'}, status=status.HTTP_403_FORBIDDEN)
+    if not Client.objects.filter(pk=pk).exists():
+        return Response({'error': 'Client not found.'}, status=status.HTTP_404_NOT_FOUND)
+    return Response(visit_summary(pk))

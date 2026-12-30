@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,7 +13,8 @@ from rest_framework.test import APIClient
 from clients.models import CaseNote, Client
 
 from .codes import CODE_PATTERN
-from .models import ClientBarcode
+from .models import ClientBarcode, ClientVisit
+from .visits import visit_summary
 
 SCAN_URL = '/api/kiosk/check-in/scan/'
 
@@ -85,6 +86,81 @@ class BarcodeTests(TestCase):
         browser.force_login(users.create_user('staff1', password='x', role='counselor'))
         self.assertEqual(browser.get(url).data, {'code': self.person.barcode.code, 'name': 'Test Visitor'})
         self.assertEqual(browser.get('/api/staff/clients/999999/barcode/').status_code, 404)
+
+
+class VisitTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.person = make_client()
+        self.kiosk = APIClient()
+
+    def scan(self):
+        return self.kiosk.post(SCAN_URL, {'code': self.person.barcode.code}, format='json')
+
+    def phone_check_in(self):
+        return self.kiosk.post('/api/kiosk/check-in/submit/', {
+            'client_id': self.person.pk, 'phone': self.person.phone, 'visit_reason': 'Private reason',
+        }, format='json')
+
+    def test_scan_and_phone_check_in_on_one_day_are_one_visit(self):
+        self.assertEqual(self.phone_check_in().status_code, 201)
+        self.assertEqual(ClientVisit.objects.get().visit_date, timezone.localdate())
+        CaseNote.objects.update(created_at=timezone.now() - timedelta(hours=2))
+        self.assertEqual(self.scan().status_code, 201)
+        self.assertEqual(ClientVisit.objects.count(), 1)
+
+    def test_a_scan_alone_records_a_visit(self):
+        self.scan()
+        self.assertEqual(ClientVisit.objects.get().client, self.person)
+
+    def test_staff_notes_are_not_visits(self):
+        CaseNote.objects.create(client=self.person, staff_member='Staff', content='Called them')
+        self.assertFalse(ClientVisit.objects.exists())
+
+    @patch('barcodes.visits.timezone.localdate', return_value=date(2026, 2, 10))
+    def test_summary_counts_by_month_across_new_year(self, _today):
+        for day in (date(2026, 2, 1), date(2026, 2, 9), date(2025, 12, 31), date(2024, 2, 5)):
+            ClientVisit.objects.create(client=self.person, visit_date=day)
+        ClientVisit.objects.create(client=make_client('Other'), visit_date=date(2026, 2, 1))
+        summary = visit_summary(self.person.pk)
+        self.assertEqual(summary['total'], 4)
+        self.assertEqual(
+            [(row['month'], row['count']) for row in summary['months']],
+            [('2026-02', 2), ('2026-01', 0), ('2025-12', 1), ('2025-11', 0), ('2025-10', 0), ('2025-09', 0)],
+        )
+
+    def test_card_shows_counts_but_not_dates_or_reasons(self):
+        self.phone_check_in()
+        response = self.kiosk.post('/api/card/', {'code': self.person.barcode.code}, format='json')
+        self.assertEqual(response.data['visits']['total'], 1)
+        self.assertNotIn(b'Private reason', response.content)
+        self.assertNotIn(timezone.localdate().isoformat().encode(), response.content)
+        self.assertNotIn('client_id', response.data)
+
+    def test_only_staff_can_open_the_staff_visit_counts(self):
+        url = f'/api/staff/clients/{self.person.pk}/visits/'
+        self.assertIn(self.kiosk.get(url).status_code, (401, 403))
+        users = get_user_model().objects
+        browser = APIClient()
+        browser.force_login(users.create_user('visitor', password='x', role='volunteer'))
+        self.assertEqual(browser.get(url).status_code, 403)
+        browser.force_login(users.create_user('staff1', password='x', role='counselor'))
+        self.assertEqual(browser.get(url).data['total'], 0)
+        self.assertEqual(browser.get('/api/staff/clients/999999/visits/').status_code, 404)
+
+    def test_migration_counts_past_check_ins_once_per_day(self):
+        for author, day in (
+            ('Self check-in (kiosk)', date(2026, 1, 5)),
+            ('Self check-in (kiosk)', date(2026, 1, 5)),
+            ('Self check-in (kiosk)', date(2026, 1, 6)),
+            ('Staff', date(2026, 1, 7)),
+        ):
+            CaseNote.objects.create(client=self.person, staff_member=author, content='x', note_date=day)
+        import_module('barcodes.migrations.0004_past_visits').add_past_visits(apps, None)
+        self.assertEqual(
+            list(ClientVisit.objects.order_by('visit_date').values_list('visit_date', flat=True)),
+            [date(2026, 1, 5), date(2026, 1, 6)],
+        )
 
 
 @override_settings(

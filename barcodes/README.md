@@ -22,6 +22,15 @@ Once their answer is saved, they get one more text: "You're in line, and staff w
 - One text per visit. People with texts turned off on their client page do not get it.
 - The phone number check-in does not send it, because it already asks on the screen.
 
+## Visit counts
+
+Each day a client checks in, by scan or by phone number, is saved in its own small table (`ClientVisit`): the client and the date, nothing else. Why they came in stays in the case note, which only staff can read.
+
+- Clients see their total and the last 6 months on their card page. Staff see the same in the **Visits** box on the client's page.
+- Checking in twice in one day is one visit. Class attendance and staff-written notes are not counted.
+- The first migration run counts past check-ins, using only who and when from the old check-in notes.
+- The card link has no login, so it shows monthly counts and never exact dates.
+
 ## The card on a client's phone
 
 Staff press **Text it**, **Email it** or **Copy link** in the ID card box. The link opens `/card/`, which shows the client's ID card (full name, Client ID, barcode). Phone screens need a "2D" or "imager" scanner; basic laser ones often cannot read them.
