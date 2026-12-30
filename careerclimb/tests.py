@@ -80,7 +80,25 @@ class CareerClimbTests(TestCase):
         wrong = '000000' if pin != '000000' else '111111'
         for _ in range(5):
             self.assertEqual(self.login(wrong).status_code, 400)
-        self.assertIn('Too many', self.login(pin).data['detail'])
+        locked = self.login(pin)
+        unknown = self.login(pin, '4155559999')  # locked must look the same as not a client
+        self.assertEqual((locked.status_code, locked.data), (unknown.status_code, unknown.data))
+        self.assertEqual(self.login(self.staff.post(self.url).data['pin']).status_code, 200)
+
+    def test_twenty_wrong_pins_turn_it_off_until_it_is_reset(self):
+        pin = self.staff.post(self.url).data['pin']
+        wrong = '000000' if pin != '000000' else '111111'
+
+        def guess(times):
+            for _ in range(times):
+                cache.clear()  # the per-address limit is not what is being tested
+                self.assertEqual(self.login(wrong).status_code, 400)
+                ClimbAccount.objects.update(locked_until=None)  # as if they waited 15 minutes
+
+        guess(19)
+        self.assertEqual(self.login(pin).status_code, 200)  # the right PIN starts the count again
+        guess(20)
+        self.assertEqual(self.login(pin).status_code, 400)
         self.assertEqual(self.login(self.staff.post(self.url).data['pin']).status_code, 200)
 
     def test_new_pin_ends_old_sessions(self):

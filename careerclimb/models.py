@@ -10,6 +10,8 @@ from django.utils import timezone
 
 MAX_ATTEMPTS = 5
 LOCK_TIME = timedelta(minutes=15)
+# After this many wrong PINs in a row the PIN is turned off until it is reset. Waiting does not help.
+MAX_WRONG_IN_A_ROW = 20
 SESSION_TIME = timedelta(hours=12)
 
 
@@ -23,6 +25,8 @@ class ClimbAccount(models.Model):
     pin_hash = models.CharField(max_length=128)
     login_attempts = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
+    # Unlike login_attempts, a 15 minute lock does not set this back to 0.
+    wrong_in_a_row = models.PositiveSmallIntegerField(default=0)
     # Nickname, settings and scores. The game never sends what a learner writes.
     data = models.JSONField(default=dict, blank=True)
     # Goes up with every save, so two open computers cannot overwrite each other.
@@ -34,8 +38,12 @@ class ClimbAccount(models.Model):
         return f'Career Climb account {self.pk}'
 
     @property
+    def is_turned_off(self):
+        return self.wrong_in_a_row >= MAX_WRONG_IN_A_ROW
+
+    @property
     def is_locked(self):
-        return bool(self.locked_until and timezone.now() < self.locked_until)
+        return self.is_turned_off or bool(self.locked_until and timezone.now() < self.locked_until)
 
     def check_pin(self, pin):
         return check_password(pin, self.pin_hash)
@@ -45,13 +53,15 @@ class ClimbAccount(models.Model):
         pin = f'{secrets.randbelow(1_000_000):06d}'
         self.pin_hash = make_password(pin)
         self.login_attempts = 0
+        self.wrong_in_a_row = 0
         self.locked_until = None
         self.save()
         self.sessions.all().delete()
         return pin
 
     def failed_login(self):
-        ClimbAccount.objects.filter(pk=self.pk).update(login_attempts=F('login_attempts') + 1)
+        ClimbAccount.objects.filter(pk=self.pk).update(
+            login_attempts=F('login_attempts') + 1, wrong_in_a_row=F('wrong_in_a_row') + 1)
         ClimbAccount.objects.filter(pk=self.pk, login_attempts__gte=MAX_ATTEMPTS).update(
             login_attempts=0, locked_until=timezone.now() + LOCK_TIME,
         )

@@ -11,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -450,8 +450,9 @@ def my_proof(request, client):
     problem = bad_upload(upload)
     if problem:
         return error(problem)
+    # Added, not replaced. The proof from an earlier job stays on file.
     save_client_document(
-        client=client, doc_type='employment_proof', upload=upload, uploaded_by='Client (work profile)')
+        client=client, doc_type='employment_proof', upload=upload, uploaded_by='Client (work profile)', replace=False)
     WorkProfile.objects.filter(pk=profile.pk).update(proof_at=timezone.now())
     return my_page(client)
 
@@ -554,14 +555,16 @@ def employer_login(request):
     password = request.data.get('password') if isinstance(request.data, dict) else None
     password = password if isinstance(password, str) else ''
     employer = Employer.objects.filter(email=text(request, 'email', 254).lower()).first()
-    if employer and employer.is_locked:
-        return error('Too many tries. Wait 15 minutes, or call MHH for a new password.')
-    if not employer or not employer.check_password(password):
-        if employer:
-            employer.failed_login()
-        else:
-            make_password(password)  # take as long as a real check
-        return error('That email and password do not match.')
+    # The same answer when it is wrong, locked or was never made, so this cannot be used to look up who has an account.
+    wrong = error(
+        'That email and password do not match, or there were too many wrong tries. '
+        'Check them, or wait 15 minutes and try again. Still stuck? Call MHH for a new password.')
+    if not employer or employer.is_locked:
+        make_password(password)  # take as long as a real check
+        return wrong
+    if not employer.check_password(password):
+        employer.failed_login()
+        return wrong
     Employer.objects.filter(pk=employer.pk).update(login_attempts=0, locked_until=None)
     if employer.status != 'active':
         return error({
@@ -644,7 +647,9 @@ def save_hire_form(request, employer, pk):
             return error('Contact not found.', 404)
         if not contact.shared:
             return error('This person has not shared their details with you yet.')
-        if HireForm.objects.filter(contact=contact, provider_signed_at__isnull=False).exists():
+        # Locked, so this waits if MHH is signing right now and then sees the signature.
+        form = HireForm.objects.select_for_update().filter(contact=contact).first()
+        if form and form.provider_signed_at:
             return error('MHH already signed this form. Call MHH if something is wrong.', 409)
         HireForm.objects.update_or_create(contact=contact, defaults={
             **values, 'signer_name': name, 'signature': signature, 'signed_at': timezone.now()})
@@ -759,10 +764,15 @@ def request_event(request, employer):
 
 # --- Staff ---
 
+def waiting_first(rows, done, limit):
+    """Everything that still needs someone, however old, then only the newest finished ones."""
+    return [*rows.filter(~done), *rows.filter(done)[:limit]]
+
+
 @for_staff(['GET'])
 def staff_tracking(request):
     contacts = Contact.objects.select_related('client', 'employer', 'job').defer('client__ssn')
-    listed = contacts.annotate(message_count=Count('messages'))[:300]
+    listed = waiting_first(contacts.annotate(message_count=Count('messages')), Q(status__in=('hired', 'closed')), 300)
     hired = WorkProfile.objects.filter(status='hired').select_related('client').defer('client__ssn')
     return Response({
         'can_approve': is_admin(request.user),
@@ -781,7 +791,7 @@ def staff_tracking(request):
         } for c in listed],
         'hired': [{
             'client_id': p.client_id, 'name': p.client.full_name, 'hired_at': p.hired_at, 'proof_at': p.proof_at,
-        } for p in hired.order_by('-hired_at')[:100]],
+        } for p in waiting_first(hired.order_by('-hired_at'), Q(proof_at__isnull=False), 100)],
         'hire_forms': [{
             'id': f.pk, 'client_id': f.contact.client_id, 'name': f.contact.client.full_name,
             'company': f.contact.employer.company, 'job_title': f.job_title, 'signer_name': f.signer_name,
@@ -789,16 +799,18 @@ def staff_tracking(request):
             'signed_at': f.signed_at.isoformat(), 'provider_name': f.provider_name, 'provider_signed_at': f.provider_signed_at,
             'start_date': f.start_date, 'hourly_wage': f.hourly_wage, 'weekly_hours': f.weekly_hours,
             'recorded': f.placement_id is not None,
-        } for f in full_forms().defer('contact__client__ssn', 'signature', 'provider_signature')[:100]],
+        } for f in waiting_first(
+            full_forms().defer('contact__client__ssn', 'signature', 'provider_signature'),
+            Q(placement__isnull=False), 100)],
         'work_types': JobPlacement.WORK_TYPE_CHOICES,
         'my_name': staff_display_name(request.user),
         'employers': [{
             'id': e.pk, 'company': e.company, 'contact_name': e.contact_name, 'email': e.email, 'phone': e.phone,
             'hiring_for': e.hiring_for, 'status': e.status, 'status_label': e.get_status_display(),
-        } for e in Employer.objects.all()[:300]],
+        } for e in Employer.objects.exclude(status='declined')],
         'events': [
             {**event_data(event), 'company': event.employer.company}
-            for event in EventRequest.objects.select_related('employer')[:100]
+            for event in EventRequest.objects.filter(status='new').select_related('employer')
         ],
     })
 
@@ -924,7 +936,7 @@ def staff_event(request, pk):
 def evidence(client):
     """What MHH already has on file that could back up a certificate. A person still has to look."""
     rows = [
-        {'name': e.session.template.name, 'why': f'Attended class on {e.session.date:%b %-d, %Y}'}
+        {'name': e.session.template.name, 'why': f'Attended class on {e.session.session_date:%b %-d, %Y}'}
         for e in client.class_enrollments.filter(status='attended').select_related('session__template')
         if e.session.template.category not in ('orientation', 'guard_orientation', 'resume_workshop')
     ]

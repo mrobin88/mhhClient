@@ -23,12 +23,14 @@ Clients build a work profile (photo, about, hours, experience, education, skills
 - A new profile starts with suggestions from the client's MHH record: a finished program, jobs MHH placed them in, and their language. They uncheck what they don't want before anything is saved. What may be suggested is in `from_record.py`.
 - A job post saves its pay, area, days and hours in separate boxes so clients can filter by them. `Job.hourly` turns yearly pay into hourly. The list of areas is `Job.AREAS`.
 - Employers search people, and clients search jobs, in plain words, including days, times and pay. It is in `frontend/src/profiles/search.ts`.
-- Proof of employment is saved to the client's Documents.
+- Proof of employment is added to the client's Documents. It never replaces proof from an earlier job.
 
 ## The MHH PIN
 
 - Staff make the first one on the client's page and it is shown once. It is a random 6-digit number, and it works here and in Career Climb.
 - A client who forgets it presses **Forgot your PIN?**, gets a code by text, and sees a new PIN on the screen. The old one stops working and they are signed out everywhere else.
+- 5 wrong PINs lock sign-in for 15 minutes. 20 wrong in a row turn the PIN off until the client resets it by text or staff make a new one. On a shared phone, a wrong PIN counts against everyone on that number.
+- Sign-in gives the same answer for a wrong PIN, a locked one and a number MHH does not know, so it cannot be used to look up who is a client. Employer sign-in works the same way.
 - A code works once, for 10 minutes and 5 tries. Someone can get 5 codes a day, a minute apart. People on a shared phone each get their own code with their name on it.
 - It needs the Azure texting settings. Without them, or if the client turned off texts, staff make the new PIN.
 - Whoever has the phone can reset the PIN, so staff should update a client's phone number when it changes.

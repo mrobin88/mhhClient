@@ -18,6 +18,11 @@ from .models import ClimbAccount, ClimbSession
 from .progress import summarize
 
 MAX_SAVE_CHARS = 1_500_000
+# The same words when the PIN is wrong, locked or was never made, so this cannot be used to look up who is a client.
+WRONG_LOGIN = (
+    'That phone number and PIN do not match, or there were too many wrong tries. '
+    'Check them, or wait 15 minutes and try again. Still stuck? Ask staff for a new PIN.'
+)
 
 
 class ClimbLoginThrottle(AnonRateThrottle):
@@ -59,26 +64,24 @@ def _session(request):
 @authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([ClimbLoginThrottle])
+@transaction.atomic
 def climb_login(request):
     pin = phone_digits(request.data.get('pin'))
-    accounts = accounts_for_phone(request.data.get('phone'))
+    # Locked, so guesses sent at the same moment are counted one at a time.
+    accounts = list(ClimbAccount.objects.select_for_update().filter(
+        pk__in=[account.pk for account in accounts_for_phone(request.data.get('phone'))]).order_by('pk'))
     unlocked = [account for account in accounts if not account.is_locked]
     if accounts and not unlocked:
-        return Response(
-            {'detail': 'Too many tries. Wait 15 minutes, or ask staff for a new PIN.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        make_password(pin)  # take as long as a real check
+        return Response({'detail': WRONG_LOGIN}, status=status.HTTP_400_BAD_REQUEST)
     account = next((account for account in unlocked if account.check_pin(pin)), None)
     if account is None:
         if not accounts:
             make_password(pin)  # take as long as a real check
         for candidate in unlocked:
             candidate.failed_login()
-        return Response(
-            {'detail': 'That phone number and PIN do not match. Try again, or ask staff for help.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    ClimbAccount.objects.filter(pk=account.pk).update(login_attempts=0, locked_until=None)
+        return Response({'detail': WRONG_LOGIN}, status=status.HTTP_400_BAD_REQUEST)
+    ClimbAccount.objects.filter(pk=account.pk).update(login_attempts=0, wrong_in_a_row=0, locked_until=None)
     return Response({
         'token': ClimbSession.start(account),
         'account': account.pk,

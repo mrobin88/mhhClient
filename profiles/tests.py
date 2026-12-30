@@ -16,6 +16,7 @@ from rest_framework.test import APIClient
 
 from careerclimb.models import ClimbAccount
 from clients.models import Client, Document, JobPlacement
+from clients.models_classes import ClassEnrollment, ClassSession, ClassTemplate
 from clients.models_extensions import ClientTextMessage
 
 from .models import Contact, Credential, Employer, HireForm, Message, PinReset, WorkProfile
@@ -135,7 +136,39 @@ class ProfileTests(TestCase):
         api = APIClient()
         for _ in range(5):
             self.send(api, 'employers/login/', {'email': 'e@example.org', 'password': 'nope'}, 400)
-        self.send(api, 'employers/login/', {'email': 'e@example.org', 'password': PASSWORD}, 400)
+        locked = self.send(api, 'employers/login/', {'email': 'e@example.org', 'password': PASSWORD}, 400)
+        unknown = self.send(api, 'employers/login/', {'email': 'nobody@example.org', 'password': PASSWORD}, 400)
+        self.assertEqual(locked, unknown)
+
+    def test_unfinished_work_never_drops_off_the_staff_list(self):
+        self.make_profile()
+        row, _ = self.employer()
+        now = timezone.now()
+
+        def form(days_ago, **extra):
+            contact = Contact.objects.create(client=self.person, employer=row, source='applied', status='hired')
+            return HireForm.objects.create(
+                contact=contact, job_title='Guard', start_date=date(2027, 1, 4), hourly_wage=27, weekly_hours=40,
+                benefits=True, unemployment_insurance=False, signer_name='Pat',
+                signed_at=now - timedelta(days=days_ago), **extra)
+
+        unsigned, unrecorded = form(900), form(800, provider_signed_at=now)
+        for _ in range(101):
+            form(1, provider_signed_at=now, placement=JobPlacement.objects.create(
+                client=self.person, employer='Bayline', work_type='full_time', job_title='Guard', start_date=date(2027, 1, 4)))
+        old = Contact.objects.create(client=self.person, employer=row, source='applied')
+        Contact.objects.filter(pk=old.pk).update(created_at=now - timedelta(days=900))
+        Contact.objects.bulk_create(
+            Contact(client=self.person, employer=row, source='applied', status='closed') for _ in range(300))
+        asked = Employer.objects.create(company='Old', contact_name='P', email='old@example.org', hiring_for='x')
+        Employer.objects.filter(pk=asked.pk).update(created_at=now - timedelta(days=900))
+        Employer.objects.bulk_create(
+            Employer(company='B', contact_name='P', email=f'{n}@example.org', hiring_for='x', status='active') for n in range(300))
+        data = self.send(self.staff_api, 'staff/profiles/', method='get')
+        self.assertEqual([f['id'] for f in data['hire_forms'][:2]], [unrecorded.pk, unsigned.pk])
+        self.assertEqual(len(data['hire_forms']), 102)  # finished ones are still limited to 100
+        self.assertEqual((data['contacts'][0]['id'], len(data['contacts'])), (old.pk, 301))
+        self.assertIn(asked.pk, [e['id'] for e in data['employers']])
 
     def test_apply_is_tracked_once(self):
         row, api = self.employer()
@@ -170,6 +203,16 @@ class ProfileTests(TestCase):
             self.send(api, 'employers/home/', method='get')['people'][0]['credentials'][0]['name'], 'Guard Card')
         Credential.objects.update(expires_on=timezone.localdate() - timedelta(days=1))
         self.assertEqual(self.send(api, 'employers/home/', method='get')['people'][0]['credentials'], [])
+
+    def test_classes_they_attended_are_evidence(self):
+        for name, category in (('Guard Card class', 'other'), ('Orientation', 'orientation')):
+            session = ClassSession.objects.create(
+                template=ClassTemplate.objects.create(
+                    name=name, category=category, start_time='09:00', end_time='12:00'),
+                session_date=date(2026, 12, 3), start_time='09:00', end_time='12:00')
+            ClassEnrollment.objects.create(session=session, client=self.person, status='attended')
+        data = self.send(self.staff_api, f'staff/clients/{self.person.pk}/credentials/', method='get')
+        self.assertEqual(data['evidence'], [{'name': 'Guard Card class', 'why': 'Attended class on Dec 3, 2026'}])
 
     def test_client_downloads_their_own_certificates(self):
         self.make_profile()
@@ -221,8 +264,12 @@ class ProfileTests(TestCase):
             self.assertEqual(upload().status_code, 400)
             self.send(self.client_api, 'profiles/me/status/', {'status': 'hired'})
             self.assertEqual(upload('bad.exe').status_code, 400)
+            earlier = Document.objects.create(
+                client=self.person, title='Earlier job', doc_type='employment_proof', uploaded_by='x')
             self.assertEqual(upload().status_code, 200)
-        self.assertEqual(Document.objects.get().doc_type, 'employment_proof')
+        self.assertEqual(Document.objects.filter(doc_type='employment_proof').count(), 2)
+        earlier.refresh_from_db()
+        self.assertEqual((earlier.title, earlier.uploaded_by), ('Earlier job', 'x'))
         tracking = self.send(self.staff_api, 'staff/profiles/', method='get')
         self.assertIsNotNone(tracking['hired'][0]['proof_at'])
         self.assertEqual(tracking['counts']['hired'], 1)
