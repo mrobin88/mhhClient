@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("clients", "0061_credential_file"),
+        ("clients", "0060_text_campaign_admin_approval"),
         ("profiles", "0002_pin_reset"),
     ]
 
