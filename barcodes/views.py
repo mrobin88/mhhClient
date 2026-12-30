@@ -19,6 +19,7 @@ from profiles.models import WorkProfile
 from . import texts, wallet
 from .codes import clean_code
 from .models import ClientBarcode
+from .visits import record_visit, visit_summary
 
 logger = logging.getLogger('clients')
 
@@ -73,6 +74,7 @@ def barcode_check_in(request):
                 content=SCAN_NOTE,
                 note_date=timezone.localdate(),
             )
+            record_visit(client.pk)
         if texted:
             transaction.on_commit(
                 lambda: texts.run_in_background(texts.ask_reason, client.pk, note.pk)
@@ -86,8 +88,10 @@ def barcode_check_in(request):
 def _card(code):
     code = clean_code(code)
     row = ClientBarcode.objects.filter(code=code).values_list(
-        'client__first_name', 'client__last_name', 'client__work_profile__slug').first() if code else None
-    return {'code': code, 'name': ' '.join(row[:2]), 'link': wallet.profile_link(row[2])} if row else None
+        'client__first_name', 'client__last_name', 'client__work_profile__slug', 'client_id').first() if code else None
+    if not row:
+        return None
+    return {'code': code, 'name': ' '.join(row[:2]), 'link': wallet.profile_link(row[2]), 'client_id': row[3]}
 
 
 def card_data(found):
@@ -112,7 +116,7 @@ def card(request):
     found = _card(request.data.get('code') if isinstance(request.data, dict) else None)
     if not found:
         return Response(CARD_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-    return Response(card_data(found))
+    return Response({**card_data(found), 'visits': visit_summary(found['client_id'])})
 
 
 @api_view(['GET'])
@@ -161,3 +165,14 @@ def staff_client_barcode(request, pk):
     if not sent:
         return Response({'error': detail}, status=status.HTTP_400_BAD_REQUEST)
     return Response({'detail': detail})
+
+
+@api_view(['GET'])
+@authentication_classes([StaffSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def staff_client_visits(request, pk):
+    if not request.user.is_staff:
+        return Response({'error': 'Staff access required.'}, status=status.HTTP_403_FORBIDDEN)
+    if not Client.objects.filter(pk=pk).exists():
+        return Response({'error': 'Client not found.'}, status=status.HTTP_404_NOT_FOUND)
+    return Response(visit_summary(pk))

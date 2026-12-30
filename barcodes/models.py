@@ -11,3 +11,17 @@ class ClientBarcode(models.Model):
 
     def __str__(self):
         return f'Barcode {self.pk}'
+
+
+class ClientVisit(models.Model):
+    """A day a client checked in. Only the date: why they came stays in the staff-only case note."""
+    client = models.ForeignKey('clients.Client', on_delete=models.CASCADE, related_name='visits')
+    visit_date = models.DateField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['client', 'visit_date'], name='one_visit_per_client_per_day'),
+        ]
+
+    def __str__(self):
+        return f'Visit {self.pk}'

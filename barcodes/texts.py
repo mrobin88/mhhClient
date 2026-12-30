@@ -1,4 +1,4 @@
-"""After a scan, text the client to ask why they came in, and put their answer on the visit note."""
+"""After a scan, text the client to ask why they came in, put their answer on the visit note, and confirm it."""
 import logging
 import threading
 from datetime import timedelta
@@ -14,6 +14,8 @@ from clients.notifications import _send, _to_e164_us, record_client_email, send_
 logger = logging.getLogger('clients')
 
 KEY_PREFIX = 'check-in:'
+CONFIRM_KEY_PREFIX = 'check-in-confirm:'
+JOBS_PAGE = 'https://missionhiringhall.org/jobseekers/'
 REASON_LABEL = 'Why they came in (by text): '
 # A text that arrives later than this is probably about something else.
 REPLY_WINDOW = timedelta(hours=4)
@@ -26,6 +28,15 @@ def reason_question(client):
     return (
         f"Hi {name}, you're checked in at MHH. What are you here for? "
         'Reply with: class, resume help, job search, paperwork, or something else.'
+    )
+
+
+def confirmation(client):
+    name = (client.first_name or '').strip()
+    # The link is not last, so "Reply STOP" is never glued onto it.
+    return (
+        f"Thanks{', ' + name if name else ''}! You're in line, and staff will be with you soon.\n"
+        f'While you wait, browse jobs and programs:\n{JOBS_PAGE}\nNo need to reply.'
     )
 
 
@@ -47,6 +58,21 @@ def ask_reason(client_id, note_id):
         logger.exception('Check-in text failed for client %s', client_id)
 
 
+def confirm_reply(client_id, note_id):
+    """Never raises: their answer is saved whether or not this goes out."""
+    try:
+        client = Client.objects.defer('ssn').get(pk=client_id)
+        if will_ask(client):
+            send_text_message(
+                client=client,
+                body=confirmation(client),
+                dedupe_key=f'{CONFIRM_KEY_PREFIX}{note_id}',
+                require_enabled_flag=False,
+            )
+    except Exception:
+        logger.exception('Check-in confirmation failed for client %s', client_id)
+
+
 def run_in_background(job, *args):
     """The person at the door should not wait on the texting service."""
     def run():
@@ -59,7 +85,7 @@ def run_in_background(job, *args):
 
 
 def save_reply(message):
-    """Add the first reply to the visit it answers. Every reply is still in Messages."""
+    """Add the first reply to the visit it answers, and confirm it. Every reply is still in Messages."""
     answer = (message.body or '').strip()
     phone = _to_e164_us(message.from_phone)
     if not answer or not phone or answer.lower().strip('.!') in CARRIER_WORDS:
@@ -81,6 +107,9 @@ def save_reply(message):
         if note and REASON_LABEL not in note.content:
             note.content = f'{note.content}\n{REASON_LABEL}{answer[:1000]}'
             note.save(update_fields=['content', 'updated_at'])
+            transaction.on_commit(
+                lambda: run_in_background(confirm_reply, note.client_id, note.pk)
+            )
 
 
 def send_card_link(client, code, delivery):

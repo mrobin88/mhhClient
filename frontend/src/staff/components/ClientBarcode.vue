@@ -15,7 +15,7 @@
     </button>
     <template v-if="code">
       <p class="text-xs text-stone-500">
-        Send them a link to this card on their phone. Anyone with the link can check in as them.
+        Send them a link to this card on their phone. Anyone with the link can check in as them and see their visit counts.
       </p>
       <div class="grid grid-cols-1 gap-2">
         <button type="button" class="staff-btn staff-btn-secondary" :disabled="sending" @click="send('sms')">Text it</button>

@@ -5,12 +5,15 @@ The static web app cannot write to PostgreSQL directly; it calls these APIs over
 """
 import logging
 
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from barcodes.visits import record_visit
 
 from .models import CaseNote, Client
 from .document_upload_service import save_client_document, validate_self_upload
@@ -105,12 +108,14 @@ class KioskCheckInSubmitView(APIView):
         if err:
             return err
 
-        note = CaseNote.objects.create(
-            client=client,
-            staff_member=KIOSK_NOTE_AUTHOR,
-            note_type='general',
-            content=visit_reason,
-        )
+        with transaction.atomic():
+            note = CaseNote.objects.create(
+                client=client,
+                staff_member=KIOSK_NOTE_AUTHOR,
+                note_type='general',
+                content=visit_reason,
+            )
+            record_visit(client.pk)
         return Response(
             {
                 'ok': True,

@@ -56,8 +56,11 @@ class CardTests(TestCase):
         return self.phone.post('/api/card/', {'code': code}, format='json')
 
     def test_card_page_shows_their_name_and_no_wallet_until_set_up(self):
+        data = self.card(self.code).data
+        self.assertEqual(set(data), {'name', 'code', 'apple', 'google_url', 'visits'})
         self.assertEqual(
-            self.card(self.code).data, {'name': 'Test Visitor', 'code': self.code, 'apple': False, 'google_url': ''})
+            [data['name'], data['code'], data['apple'], data['google_url'], data['visits']['total']],
+            ['Test Visitor', self.code, False, '', 0])
         self.assertEqual(self.phone.get(f'/api/card/{self.code}/mhh-card.pkpass').status_code, 404)
         for bad in ('', None, 'MHH000', str(self.person.pk)):
             self.assertEqual(self.card(bad).status_code, 404)

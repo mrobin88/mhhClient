@@ -17,7 +17,12 @@
       <a v-if="card.apple && !isAndroid" class="wallet" :href="appleUrl">Add to Apple Wallet</a>
       <a v-if="card.google_url && !isApplePhone" class="wallet" :href="card.google_url">Add to Google Wallet</a>
       <p class="hint">Take a screenshot so you always have it. Turn your screen brightness up when you scan.</p>
-      <p class="hint">This is just for you. Anyone with it can check in as you.</p>
+      <p class="hint">This is just for you. Anyone with it can check in as you and see your visit counts.</p>
+
+      <section v-if="card.visits" class="visits">
+        <h2>My visits</h2>
+        <VisitCounts :visits="card.visits" />
+      </section>
     </template>
   </main>
 </template>
@@ -27,12 +32,14 @@ import { computed, onMounted, ref } from 'vue'
 import JsBarcode from 'jsbarcode'
 import { getApiUrl } from '../config/api'
 import ClientCard from '../shared/ClientCard.vue'
+import VisitCounts, { type Visits } from '../shared/VisitCounts.vue'
 
 interface Card {
   name: string
   code: string
   apple: boolean
   google_url: string
+  visits: Visits
 }
 
 const card = ref<Card | null>(null)
@@ -130,6 +137,18 @@ h1 {
   font-weight: 700;
   text-align: center;
   text-decoration: none;
+}
+
+.visits {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  background: #fff;
+  border-radius: 0.85rem;
+}
+
+.visits h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
 }
 
 .hint {

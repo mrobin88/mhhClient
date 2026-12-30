@@ -16,9 +16,20 @@ Every client has one barcode. Scanning it at the front door checks them in.
 
 After a scan, the client gets a text asking what they are here for. Their first reply within 4 hours is added to that visit note, and every reply is in **Messages**.
 
+Once their answer is saved, they get one more text: "You're in line, and staff will be with you soon." It links to the job seekers page on the MHH website. There is no real queue behind this: it does not know anyone's place in line.
+
 - It is off until `SMS_CHECKIN_REASON_ENABLED=true` is set on the server. It also needs the Azure texting settings, and the inbound SMS webhook for replies.
 - One text per visit. People with texts turned off on their client page do not get it.
 - The phone number check-in does not send it, because it already asks on the screen.
+
+## Visit counts
+
+Each day a client checks in, by scan or by phone number, is saved in its own small table (`ClientVisit`): the client and the date, nothing else. Why they came in stays in the case note, which only staff can read.
+
+- Clients see their total and the last 6 months on their card page. Staff see the same in the **Visits** box on the client's page.
+- Checking in twice in one day is one visit. Class attendance and staff-written notes are not counted.
+- The first migration run counts past check-ins, using only who and when from the old check-in notes.
+- The card link has no login, so it shows monthly counts and never exact dates.
 
 ## The card on a client's phone
 
