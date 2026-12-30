@@ -61,8 +61,8 @@ def validate_self_upload(upload, *, allowed_extensions=None):
     return 'Only images, PDF, Word, or text files are allowed.'
 
 
-def save_client_document(*, client, doc_type, upload, uploaded_by, title=None, notes=None):
-    """Create or replace the latest document of this type for a client."""
+def save_client_document(*, client, doc_type, upload, uploaded_by, title=None, notes=None, replace=True):
+    """Create or replace the latest document of this type for a client. replace=False always adds a new one."""
     labels = dict(Document.DOC_TYPE_CHOICES)
     title = (title or labels.get(doc_type) or 'Client document')[:255]
     original = Path(getattr(upload, 'name', '') or 'upload.bin').name[:120]
@@ -86,7 +86,7 @@ def save_client_document(*, client, doc_type, upload, uploaded_by, title=None, n
         Document.objects.filter(client=client, doc_type=doc_type)
         .order_by('-created_at')
         .first()
-    )
+    ) if replace else None
     created = document is None
     if created:
         document = Document(client=client, doc_type=doc_type)

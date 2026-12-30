@@ -2,7 +2,7 @@
 
 A typing and job skills game for any client, with scores saved to their client record.
 
-1. Staff open a client in the staff app and press **Make a game PIN**.
+1. Staff open a client in the staff app and press **Make an MHH PIN**.
 2. The client goes to `/climb` and signs in with their phone number and that PIN.
 3. Scores save by themselves and show up on the client's page.
 

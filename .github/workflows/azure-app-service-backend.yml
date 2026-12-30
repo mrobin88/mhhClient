@@ -11,6 +11,7 @@ on:
       - 'config/**'
       - 'clients/**'
       - 'careerclimb/**'
+      - 'barcodes/**'
       - 'users/**'
       - 'manage.py'
       - 'requirements.txt'

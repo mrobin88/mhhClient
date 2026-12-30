@@ -298,6 +298,14 @@
 
       <ClientUploadInvites :client-id="client.id" />
 
+      <ClientBarcode :client-id="client.id" />
+
+      <ClientVisits :client-id="client.id" />
+
+      <ClientCredentials :client-id="client.id" />
+
+      <ClientHiring :client-id="client.id" />
+
       <ClientCareerClimb :client-id="client.id" />
 
       <div id="client-details" class="staff-card p-4 relative">
@@ -421,6 +429,10 @@ import { useToast } from '../composables/useToast'
 import BulldozerLoader from './BulldozerLoader.vue'
 import StaffTip from './StaffTip.vue'
 import ClientUploadInvites from './ClientUploadInvites.vue'
+import ClientBarcode from './ClientBarcode.vue'
+import ClientVisits from './ClientVisits.vue'
+import ClientCredentials from './ClientCredentials.vue'
+import ClientHiring from './ClientHiring.vue'
 import ClientCareerClimb from './ClientCareerClimb.vue'
 import ClientQuickEnroll from './ClientQuickEnroll.vue'
 

@@ -40,6 +40,8 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         worker: resolve(__dirname, 'worker/index.html'),
         staff: resolve(__dirname, 'staff/index.html'),
+        card: resolve(__dirname, 'card/index.html'),
+        profiles: resolve(__dirname, 'profiles/index.html'),
         checkin: resolve(__dirname, 'checkin/index.html'),
       },
     },

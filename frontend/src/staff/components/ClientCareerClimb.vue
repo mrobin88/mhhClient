@@ -2,8 +2,8 @@
   <div id="career-climb" class="staff-card p-4 space-y-3">
     <div class="staff-panel-header">
       <span class="material-symbols-outlined" aria-hidden="true">keyboard</span>
-      <h3>Career Climb</h3>
-      <StaffTip text="A typing and job skills game for any client. They sign in with their phone number and a game PIN, and their scores show up here." />
+      <h3>MHH PIN and Career Climb</h3>
+      <StaffTip text="Clients sign in to their work profile and the Career Climb typing game with their phone number and this PIN. Their game scores show up here." />
     </div>
     <p v-if="loading" class="text-sm text-stone-500">Loading progress…</p>
     <template v-else>
@@ -32,17 +32,17 @@
         </table>
       </template>
       <p v-else class="text-sm text-stone-500">
-        {{ hasPin ? 'Has a PIN, but has not played yet.' : 'No game PIN yet.' }}
+        {{ hasPin ? 'Has a PIN, but has not played yet.' : 'No MHH PIN yet.' }}
       </p>
       <div v-if="pin" class="staff-stat-tile space-y-1" role="status">
         <p class="text-xs text-stone-500">New PIN. Write it down now. It will not be shown again.</p>
         <p class="text-2xl font-bold">{{ pin }}</p>
       </div>
       <button type="button" class="staff-btn staff-btn-secondary w-full" :disabled="creating" @click="createPin">
-        {{ creating ? 'Making a PIN…' : hasPin ? 'Make a new PIN' : 'Make a game PIN' }}
+        {{ creating ? 'Making a PIN…' : hasPin ? 'Make a new PIN' : 'Make an MHH PIN' }}
       </button>
       <p class="text-xs text-stone-500 break-words">
-        Clients play at <strong>{{ gameUrl }}</strong>. Use a computer where no staff member is signed in, so they
+        If they forget it, they can reset it by text at the work profile sign-in page. Clients play at <strong>{{ gameUrl }}</strong>. Use a computer where no staff member is signed in, so they
         cannot open client records.
       </p>
     </template>

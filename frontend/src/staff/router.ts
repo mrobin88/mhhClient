@@ -16,6 +16,7 @@ import StaffTicketDetail from './components/StaffTicketDetail.vue'
 import StaffHowItWorks from './components/StaffHowItWorks.vue'
 import StaffPitStopApplications from './components/StaffPitStopApplications.vue'
 import StaffPitStopApplicationDetail from './components/StaffPitStopApplicationDetail.vue'
+import StaffWorkProfiles from './components/StaffWorkProfiles.vue'
 
 export function createStaffRouter() {
   return createRouter({
@@ -37,6 +38,7 @@ export function createStaffRouter() {
       { path: '/messages', name: 'Messages', component: StaffMessages },
       { path: '/text-campaigns', name: 'TextCampaigns', component: StaffTextCampaigns },
       { path: '/text-campaigns/:id', name: 'TextCampaignDetail', component: StaffTextCampaignDetail },
+      { path: '/jobs-employers', name: 'WorkProfiles', component: StaffWorkProfiles },
       { path: '/classes', name: 'Classes', component: StaffClasses },
       { path: '/pitstop-applications', name: 'PitStopApplications', component: StaffPitStopApplications },
       { path: '/pitstop-applications/:id', name: 'PitStopApplicationDetail', component: StaffPitStopApplicationDetail },
