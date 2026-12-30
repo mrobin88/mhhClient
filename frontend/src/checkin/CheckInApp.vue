@@ -7,6 +7,12 @@
         <p class="checkin-lede">{{ lede }}</p>
       </header>
 
+      <CameraScanner
+        v-if="cameraOn"
+        :paused="loading || (step !== 'phone' && step !== 'scanned')"
+        @code="checkInByBarcode"
+      />
+
       <article class="checkin-card">
         <p v-if="message" class="checkin-alert" :class="messageKind === 'err' ? 'is-err' : 'is-ok'" role="alert">
           {{ message }}
@@ -14,7 +20,7 @@
 
         <div class="checkin-step">
           <template v-if="step === 'phone'">
-            <label for="phone">Phone</label>
+            <label for="phone">Phone number or card code</label>
             <input
               id="phone"
               v-model="phone"
@@ -24,7 +30,7 @@
               enterkeyhint="go"
               class="checkin-input checkin-input-phone"
               placeholder="415 555 0123"
-              @keyup.enter="lookup"
+              @keydown.enter="lookup"
             />
             <button type="button" class="checkin-btn checkin-btn-primary" :disabled="loading" @click="lookup">
               <span v-if="loading" class="checkin-spinner" aria-hidden="true" />
@@ -144,6 +150,16 @@
             </p>
           </template>
 
+          <template v-else-if="step === 'scanned'">
+            <p class="checkin-prompt" role="status">
+              {{ alreadyIn ? 'You were already checked in. Come on in.' : 'You’re checked in. Come on in.' }}
+            </p>
+            <p v-if="texted" class="checkin-hint">Check your phone. We’re texting you to ask why you came in.</p>
+            <button type="button" class="checkin-btn checkin-btn-secondary" @click="resetFlow">
+              Next person
+            </button>
+          </template>
+
           <template v-else-if="step === 'done'">
             <p class="checkin-prompt">You’re checked in.</p>
             <p v-if="savedAt" class="checkin-hint">{{ savedAt }}</p>
@@ -167,9 +183,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getApiUrl } from '../config/api'
+import CameraScanner from './CameraScanner.vue'
+
+// Open /checkin/?camera to read barcodes with the camera instead of a scanner.
+const cameraOn = new URLSearchParams(window.location.search).has('camera')
 
 type ClientRow = { id: number; first_name: string; last_name: string }
-type Step = 'phone' | 'pick' | 'reason' | 'uploadPrompt' | 'upload' | 'done'
+type Step = 'phone' | 'scanned' | 'pick' | 'reason' | 'uploadPrompt' | 'upload' | 'done'
 
 const step = ref<Step>('phone')
 const phone = ref('')
@@ -180,6 +200,9 @@ const loading = ref(false)
 const message = ref('')
 const messageKind = ref<'err' | 'ok'>('err')
 const savedAt = ref('')
+const scannedName = ref('')
+const alreadyIn = ref(false)
+const texted = ref(false)
 
 const uploadTitle = ref('')
 const uploadNotes = ref('')
@@ -189,10 +212,12 @@ const filePicking = ref(false)
 const docFileInput = ref<HTMLInputElement | null>(null)
 
 const API_LOOKUP = getApiUrl('/api/kiosk/check-in/lookup/')
+const API_SCAN = getApiUrl('/api/kiosk/check-in/scan/')
 const API_SUBMIT = getApiUrl('/api/kiosk/check-in/submit/')
 const API_UPLOAD_DOC = getApiUrl('/api/kiosk/check-in/upload-document/')
 
 const heading = computed(() => {
+  if (step.value === 'scanned') return `Welcome, ${scannedName.value}`
   if (step.value === 'pick') return 'Which name?'
   if (step.value === 'reason') return selectedName.value ? `Hi, ${selectedName.value}` : 'Check in'
   if (step.value === 'uploadPrompt') return 'You’re in'
@@ -202,7 +227,7 @@ const heading = computed(() => {
 })
 
 const lede = computed(() => {
-  if (step.value === 'phone') return 'Use the phone number we have on file.'
+  if (step.value === 'phone') return 'Scan your barcode, or type your phone number or card code.'
   if (step.value === 'pick') return 'More than one person uses this number.'
   if (step.value === 'reason') return 'Tell us why you came in today.'
   if (step.value === 'uploadPrompt') return 'Your visit is recorded.'
@@ -219,8 +244,76 @@ function clearMessage() {
   message.value = ''
 }
 
+// A barcode scanner types the code very fast and then presses Enter. Listening to the
+// whole page means it works no matter what is selected on the screen.
+const SCAN_CODE = /MHH\d{12}$/i
+const SCAN_KEY_GAP_MS = 100
+const WELCOME_MS = 5000
+let typed = ''
+let lastKeyAt = 0
+let welcomeTimer: ReturnType<typeof setTimeout> | undefined
+
+function onScannerKey(event: KeyboardEvent) {
+  if (event.timeStamp - lastKeyAt > SCAN_KEY_GAP_MS) typed = ''
+  if (event.key.length === 1) {
+    typed = (typed + event.key).slice(-40)
+    lastKeyAt = event.timeStamp
+    return
+  }
+  if (event.key !== 'Enter' && event.key !== 'Tab') return
+  const code = typed.match(SCAN_CODE)?.[0]
+  typed = ''
+  if (!code) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!loading.value) checkInByBarcode(code)
+}
+
+async function checkInByBarcode(code: string) {
+  resetFlow()
+  loading.value = true
+  try {
+    const res = await fetch(API_SCAN, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      messageKind.value = 'err'
+      message.value =
+        res.status === 404 && typeof data.detail === 'string'
+          ? data.detail
+          : 'That did not go through. Scan again, or see staff.'
+      return
+    }
+    scannedName.value = data.first_name
+    alreadyIn.value = data.already_checked_in
+    texted.value = Boolean(data.texted)
+    step.value = 'scanned'
+    welcomeTimer = setTimeout(resetFlow, WELCOME_MS)
+  } catch {
+    messageKind.value = 'err'
+    message.value = 'No connection. Try again, or see staff.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function checkInByTypedCode(code: string) {
+  const entered = phone.value
+  await checkInByBarcode(code)
+  // Leave a mistyped code in the box so it can be fixed.
+  if (step.value === 'phone') phone.value = entered
+}
+
 async function lookup() {
   clearMessage()
+  const entry = phone.value.replace(/[\s-]/g, '')
+  if (/^MHH/i.test(entry)) {
+    await checkInByTypedCode(entry)
+    return
+  }
   loading.value = true
   try {
     const res = await fetch(API_LOOKUP, {
@@ -230,6 +323,11 @@ async function lookup() {
     })
     const data = await res.json().catch(() => ({}))
     if (res.status === 404) {
+      // A tablet's phone keypad has no letters, so the 12 digits work without the MHH.
+      if (/^\d{12}$/.test(entry)) {
+        await checkInByTypedCode(`MHH${entry}`)
+        return
+      }
       messageKind.value = 'err'
       message.value =
         typeof data.detail === 'string'
@@ -387,6 +485,7 @@ function finishCheckIn() {
 }
 
 function resetFlow() {
+  clearTimeout(welcomeTimer)
   step.value = 'phone'
   phone.value = ''
   clients.value = []
@@ -403,11 +502,14 @@ function resetFlow() {
 }
 
 onMounted(() => {
+  window.addEventListener('keydown', onScannerKey, true)
   window.addEventListener('focus', harvestPickedFile)
   document.addEventListener('visibilitychange', harvestPickedFile)
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(welcomeTimer)
+  window.removeEventListener('keydown', onScannerKey, true)
   window.removeEventListener('focus', harvestPickedFile)
   document.removeEventListener('visibilitychange', harvestPickedFile)
 })

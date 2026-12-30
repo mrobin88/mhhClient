@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'users.apps.UsersConfig',
     'clients',
     'careerclimb',
+    'barcodes.apps.BarcodesConfig',
     'corsheaders',
     'storages',  # Django-storages for Azure Blob Storage
 ]
@@ -289,6 +290,15 @@ SMS_FOLLOWUP_ENABLED = os.getenv('SMS_FOLLOWUP_ENABLED', 'false').lower() == 'tr
 SMS_CLASS_CONFIRMATION_ENABLED = os.getenv('SMS_CLASS_CONFIRMATION_ENABLED', 'false').lower() == 'true'
 # Thank-you text after someone submits a Pit Stop application (2–3 week review window).
 SMS_PITSTOP_APPLICATION_ENABLED = os.getenv('SMS_PITSTOP_APPLICATION_ENABLED', 'true').lower() == 'true'
+# Text people who scan their barcode at the door to ask why they came in.
+SMS_CHECKIN_REASON_ENABLED = os.getenv('SMS_CHECKIN_REASON_ENABLED', 'false').lower() == 'true'
+# Wallet cards for client barcodes. Each button stays hidden until its values are set.
+APPLE_WALLET_PASS_TYPE_ID = os.getenv('APPLE_WALLET_PASS_TYPE_ID', '')
+APPLE_WALLET_TEAM_ID = os.getenv('APPLE_WALLET_TEAM_ID', '')
+APPLE_WALLET_P12_BASE64 = os.getenv('APPLE_WALLET_P12_BASE64', '')
+APPLE_WALLET_P12_PASSWORD = os.getenv('APPLE_WALLET_P12_PASSWORD', '')
+GOOGLE_WALLET_ISSUER_ID = os.getenv('GOOGLE_WALLET_ISSUER_ID', '')
+GOOGLE_WALLET_KEY_BASE64 = os.getenv('GOOGLE_WALLET_KEY_BASE64', '')
 # Shared secret on the ACS Event Grid webhook URL (?token=). Required in production.
 SMS_INBOUND_WEBHOOK_SECRET = os.getenv('SMS_INBOUND_WEBHOOK_SECRET', '')
 # Front-desk number included on class signup and class-change texts.
